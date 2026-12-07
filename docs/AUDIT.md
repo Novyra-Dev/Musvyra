@@ -27,3 +27,13 @@
 ## Not claimed
 
 A complete Android Gradle build, APK installation, emulator run, and physical-device playback test have not been performed in this environment. Run the included GitHub Actions workflow or build with Android Studio before publishing a release APK.
+
+
+## 1.3.2 maintenance pass
+
+- Search metadata is normalized and indexed once per track-list update; queries reuse that index.
+- Search result ranking now favors title matches, and same-named albums by different artists remain distinct.
+- Search misses have their own UI state instead of showing the empty-library prompt.
+- Folder filtering now uses MediaStore RELATIVE_PATH on Android 10+ and DATA-derived parent paths on Android 8/9, with segment-boundary matching.
+- CI concurrency no longer cancels an active build/upload when a newer run is queued.
+- This source pass has not been validated with an Android Gradle build in this environment.

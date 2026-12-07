@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -27,6 +28,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -74,6 +78,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import dev.novyra.music.data.MusicScanner
 import dev.novyra.music.data.TrackDao
 import dev.novyra.music.data.TrackEntity
+import dev.novyra.music.data.TrackSearchIndex
 import dev.novyra.music.player.PlaybackService
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -105,6 +110,7 @@ class MainActivity : ComponentActivity() {
             var animations by remember { mutableStateOf(prefs.getBoolean("animations", true)) }
             var showComposer by remember { mutableStateOf(prefs.getBoolean("composer", true)) }
             var sortBy by remember { mutableStateOf(prefs.getString("sort", "Title") ?: "Title") }
+            var selectedFolders by remember { mutableStateOf(prefs.getStringSet("music_folders", emptySet())?.toList().orEmpty()) }
             var tracks by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
             var query by remember { mutableStateOf("") }
             var tab by remember { mutableStateOf("Songs") }
@@ -115,24 +121,34 @@ class MainActivity : ComponentActivity() {
             var splash by remember { mutableStateOf(true) }
             var settingsPage by remember { mutableStateOf(false) }
 
+            val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                if (uri != null) {
+                    runCatching { contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    val updatedFolders = (selectedFolders + uri.toString()).distinct()
+                    selectedFolders = updatedFolders
+                    prefs.edit().putStringSet("music_folders", updatedFolders.toSet()).apply()
+                    lifecycleScope.launch { scanning = true; refresh(updatedFolders) { tracks = it; ready = true }; scanning = false }
+                }
+            }
+
             val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
             var permissionGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(this@MainActivity, permission) == PackageManager.PERMISSION_GRANTED) }
             val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 permissionGranted = granted
-                if (granted) lifecycleScope.launch { scanning = true; refresh { tracks = it; ready = true }; scanning = false }
+                if (granted) lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = it; ready = true }; scanning = false }
                 else ready = true
             }
 
             LaunchedEffect(Unit) {
                 if (permissionGranted) {
                     scanning = true
-                    refresh { tracks = it; ready = true }
+                    refresh(selectedFolders) { tracks = it; ready = true }
                     scanning = false
                 } else request.launch(permission)
             }
 
             // Debounced observer discovers newly indexed shared-storage downloads.
-            DisposableEffect(permission) {
+            DisposableEffect(permission, selectedFolders) {
                 var rescanJob: Job? = null
                 val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
                     override fun onChange(selfChange: Boolean, uri: Uri?) {
@@ -141,7 +157,7 @@ class MainActivity : ComponentActivity() {
                             delay(900)
                             if (ContextCompat.checkSelfPermission(this@MainActivity, permission) == PackageManager.PERMISSION_GRANTED) {
                                 scanning = true
-                                refresh { tracks = it; ready = true }
+                                refresh(selectedFolders) { tracks = it; ready = true }
                                 scanning = false
                             }
                         }
@@ -222,10 +238,18 @@ class MainActivity : ComponentActivity() {
                                     animations = animations, onAnimations = { animations = it; prefs.edit().putBoolean("animations", it).apply() },
                                     showComposer = showComposer, onShowComposer = { showComposer = it; prefs.edit().putBoolean("composer", it).apply() },
                                     sortBy = sortBy, onSort = { sortBy = it; prefs.edit().putString("sort", it).apply() },
-                                    trackCount = tracks.size, onBack = { settingsPage = false; tab = "Songs" }
+                                    trackCount = tracks.size, selectedFolders = selectedFolders,
+                                    onAddFolder = { folderPicker.launch(null) },
+                                    onRemoveFolder = { folder ->
+                                        val updatedFolders = selectedFolders - folder
+                                        selectedFolders = updatedFolders
+                                        prefs.edit().putStringSet("music_folders", updatedFolders.toSet()).apply()
+                                        lifecycleScope.launch { scanning = true; refresh(updatedFolders) { tracks = it; ready = true }; scanning = false }
+                                    },
+                                    onBack = { settingsPage = false; tab = "Songs" }
                                 )
                                 tab == "Now Playing" -> NowPlayingScreen(
-                                    current, playing,
+                                    current, playing, current?.let { albumArtworkUri(it.albumId) },
                                     onBack = { tab = "Songs" },
                                     onPrevious = { controller()?.seekToPreviousMediaItem() },
                                     onToggle = { controller()?.let { c -> if (c.isPlaying) c.pause() else c.play() } },
@@ -235,24 +259,17 @@ class MainActivity : ComponentActivity() {
                                     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
                                         Header(onSettings = { settingsPage = true }, onRefresh = {
                                             if (!permissionGranted) request.launch(permission)
-                                            else lifecycleScope.launch { scanning = true; refresh { tracks = it; ready = true }; scanning = false }
+                                            else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = it; ready = true }; scanning = false }
                                         })
-                                        HeroCard(trackCount = tracks.size, scanning = scanning)
+                                        LibraryDashboard(
+                                            tracks = tracks,
+                                            selected = tab,
+                                            scanning = scanning,
+                                            onSelect = { tab = it }
+                                        )
                                         Spacer(Modifier.height(16.dp))
                                         SearchBox(query, { query = it })
-                                        Spacer(Modifier.height(14.dp))
-                                        val tabs = listOf("Songs", "Albums", "Artists", "Folders")
-                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            tabs.forEach { name ->
-                                                FilterChip(
-                                                    selected = tab == name,
-                                                    onClick = { tab = name },
-                                                    label = { Text(name) },
-                                                    leadingIcon = if (tab == name) ({ Icon(Icons.Default.GraphicEq, null, Modifier.size(16.dp)) }) else null
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.height(14.dp))
+                                        Spacer(Modifier.height(16.dp))
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                             Column {
                                                 Text(if (tab == "Songs") "YOUR LIBRARY" else "EXPLORE $tab", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)
@@ -263,23 +280,9 @@ class MainActivity : ComponentActivity() {
                                             else Text(sortBy.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Spacer(Modifier.height(8.dp))
-                                        val filtered = remember(tracks, query, tab, sortBy) {
-                                            val q = query.trim()
-                                            val matches = tracks.filter { t ->
-                                                q.isEmpty() || t.title.contains(q, true) || t.artist.contains(q, true) || t.album.contains(q, true) || t.composer.contains(q, true) || t.folderPath.contains(q, true)
-                                            }
-                                            val grouped = when (tab) {
-                                                "Albums" -> matches.distinctBy { it.album.lowercase() }
-                                                "Artists" -> matches.distinctBy { it.artist.lowercase() }
-                                                "Folders" -> matches.distinctBy { it.folderPath.lowercase() }
-                                                else -> matches
-                                            }
-                                            when (sortBy) {
-                                                "Artist" -> grouped.sortedBy { it.artist.lowercase() }
-                                                "Album" -> grouped.sortedBy { it.album.lowercase() }
-                                                "Recently added" -> grouped.sortedByDescending { it.dateAddedSeconds }
-                                                else -> grouped.sortedBy { it.title.lowercase() }
-                                            }
+                                        val searchIndex = remember(tracks) { TrackSearchIndex(tracks) }
+                                        val filtered = remember(searchIndex, query, tab, sortBy) {
+                                            searchIndex.search(query, tab, sortBy)
                                         }
                                         AnimatedContent(
                                             targetState = tab,
@@ -292,11 +295,12 @@ class MainActivity : ComponentActivity() {
                                         ) { screen ->
                                             when {
                                                 !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                                                filtered.isEmpty() && query.isNotBlank() -> NoSearchResults(query)
                                                 filtered.isEmpty() -> EmptyLibrary(
                                                     permissionGranted = permissionGranted,
                                                     onAction = {
                                                         if (!permissionGranted) request.launch(permission)
-                                                        else lifecycleScope.launch { scanning = true; refresh { tracks = it; ready = true }; scanning = false }
+                                                        else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = it; ready = true }; scanning = false }
                                                     }
                                                 )
                                                 else -> LazyColumn(
@@ -317,6 +321,7 @@ class MainActivity : ComponentActivity() {
                                                             duration = if (screen == "Songs") track.durationMs else null,
                                                             composer = if (showComposer && screen == "Songs") track.composer else "",
                                                             mediaId = track.mediaId,
+                                                            artworkUri = albumArtworkUri(track.albumId),
                                                             onClick = {
                                                                 if (screen == "Albums" || screen == "Artists" || screen == "Folders") {
                                                                     query = when (screen) { "Albums" -> track.album; "Artists" -> track.artist; else -> track.folderPath }
@@ -344,10 +349,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun refresh(done: (List<TrackEntity>) -> Unit) {
+    private suspend fun refresh(selectedFolders: List<String> = emptyList(), done: (List<TrackEntity>) -> Unit) {
         refreshMutex.withLock {
             try {
-                val rows = scanner.scan()
+                val rows = scanner.scan(selectedFolders)
                 trackDao.sync(rows)
                 done(rows)
             } catch (cancelled: CancellationException) {
@@ -378,6 +383,7 @@ class MainActivity : ComponentActivity() {
                         .setTitle(row.title)
                         .setArtist(row.artist)
                         .setAlbumTitle(row.album)
+                        .setArtworkUri(albumArtworkUri(row.albumId))
                         .build()
                 ).build()
         }
@@ -401,6 +407,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun albumArtworkUri(albumId: Long): Uri? =
+    if (albumId > 0L) Uri.parse("content://media/external/audio/albumart/$albumId") else null
+
 @Composable
 private fun Header(onSettings: () -> Unit, onRefresh: () -> Unit) {
     Row(
@@ -423,26 +432,44 @@ private fun Header(onSettings: () -> Unit, onRefresh: () -> Unit) {
 }
 
 @Composable
-private fun HeroCard(trackCount: Int, scanning: Boolean) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF32244F), Color(0xFF171321), Color(0xFF241A39))))
-            .padding(horizontal = 18.dp, vertical = 17.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("YOUR SOUND. YOUR SPACE.", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD2C2FF), fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(7.dp))
-            Text("Every track,\nin one place.", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold, lineHeight = MaterialTheme.typography.headlineSmall.lineHeight)
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(if (scanning) Color(0xFFFFD28A) else Color(0xFF9FE0BD)))
-                Spacer(Modifier.width(7.dp))
-                Text(if (scanning) "Updating your library" else "$trackCount local tracks", style = MaterialTheme.typography.labelMedium, color = Color(0xFFD4CDE2))
+private fun LibraryDashboard(
+    tracks: List<TrackEntity>,
+    selected: String,
+    scanning: Boolean,
+    onSelect: (String) -> Unit
+) {
+    val albumCount = tracks.map { it.album.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.size
+    val artistCount = tracks.map { it.artist.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.size
+    val tiles = listOf(
+        Triple("Songs", tracks.size, Icons.Default.MusicNote),
+        Triple("Albums", albumCount, Icons.Default.GraphicEq),
+        Triple("Artists", artistCount, Icons.Default.GraphicEq)
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        tiles.forEach { (name, count, icon) ->
+            val active = selected == name
+            Column(
+                Modifier.weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surface)
+                    .clickable { onSelect(name) }
+                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.weight(1f))
+                    Text(if (scanning) "…" else count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    if (name == "Songs") "LIBRARY" else name.uppercase(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
             }
-        }
-        Box(Modifier.size(88.dp).clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF9B7BFF), Color(0xFF4A2D8A)))), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(58.dp))
         }
     }
 }
@@ -473,6 +500,7 @@ private fun TrackCard(
     duration: Long?,
     composer: String,
     mediaId: Long,
+    artworkUri: Uri?,
     onClick: () -> Unit
 ) {
     val palettes = listOf(
@@ -490,8 +518,11 @@ private fun TrackCard(
         tonalElevation = 1.dp
     ) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.MusicNote, null, tint = Color.White, modifier = Modifier.size(25.dp))
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
+                if (artworkUri != null) AsyncImage(
+                    model = artworkUri, contentDescription = "Album artwork",
+                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+                ) else Icon(Icons.Default.MusicNote, null, tint = Color.White, modifier = Modifier.size(25.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -529,7 +560,9 @@ private fun MiniPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(43.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(Color(0xFF9272DF), Color(0xFF382456)))), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.GraphicEq, null, tint = Color.White)
+                    val artwork = albumArtworkUri(track.albumId)
+                    if (artwork != null) AsyncImage(model = artwork, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Icon(Icons.Default.GraphicEq, null, tint = Color.White)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -543,6 +576,18 @@ private fun MiniPlayer(
             if (animations && playing) {
                 Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = .18f)))
             }
+        }
+    }
+}
+
+@Composable
+private fun NoSearchResults(query: String) {
+    Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary)
+            Text("No matching tracks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Try another title, artist, album, or folder for ‘$query’. The rest of your library is still available.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -581,7 +626,8 @@ private fun SettingsScreen(
     animations: Boolean, onAnimations: (Boolean) -> Unit,
     showComposer: Boolean, onShowComposer: (Boolean) -> Unit,
     sortBy: String, onSort: (String) -> Unit,
-    trackCount: Int, onBack: () -> Unit
+    trackCount: Int, selectedFolders: List<String>, onAddFolder: () -> Unit,
+    onRemoveFolder: (String) -> Unit, onBack: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -619,7 +665,23 @@ private fun SettingsScreen(
                             }
                         }
                     }
+                    Text("Music folders", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Choose one or more folders to include in your library. Leave empty to scan all indexed audio.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    selectedFolders.forEach { folder ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(folder.substringAfterLast('/').ifBlank { "Selected folder" }, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { onRemoveFolder(folder) }) { Text("Remove") }
+                        }
+                    }
+                    OutlinedButton(onClick = onAddFolder, modifier = Modifier.fillMaxWidth()) { Text("Add music folder") }
                     Text("$trackCount tracks indexed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item {
+                SettingsGroup("FROM NOVYRA") {
+                    Text("Novyra", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Musvyra is part of the Novyra project family.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Made by Novyra · Offline-first music experience", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
             item {
@@ -630,7 +692,7 @@ private fun SettingsScreen(
                         }
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text("Musvyra 1.3.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Musvyra 1.3.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text("Your music. Your space.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -674,7 +736,7 @@ private fun SettingSwitch(
 
 @Composable
 private fun NowPlayingScreen(
-    track: TrackEntity?, playing: Boolean,
+    track: TrackEntity?, playing: Boolean, artworkUri: Uri?,
     onBack: () -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -688,7 +750,8 @@ private fun NowPlayingScreen(
                 .background(Brush.linearGradient(listOf(Color(0xFFB59AFF), Color(0xFF6344B0), Color(0xFF21172F)))),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.GraphicEq, null, tint = Color.White.copy(alpha = .94f), modifier = Modifier.size(118.dp))
+            if (artworkUri != null) AsyncImage(model = artworkUri, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(Icons.Default.GraphicEq, null, tint = Color.White.copy(alpha = .94f), modifier = Modifier.size(118.dp))
         }
         Spacer(Modifier.height(30.dp))
         Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

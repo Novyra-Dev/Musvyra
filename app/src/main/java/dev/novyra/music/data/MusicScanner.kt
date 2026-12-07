@@ -2,6 +2,8 @@ package dev.novyra.music.data
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
 import java.io.IOException
 import android.provider.MediaStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -21,10 +23,17 @@ import kotlinx.coroutines.withContext
 class MusicScanner @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    suspend fun scan(): List<TrackEntity> = withContext(Dispatchers.IO) {
+    suspend fun scan(selectedTreeUris: List<String> = emptyList()): List<TrackEntity> = withContext(Dispatchers.IO) {
         val rows = mutableListOf<TrackEntity>()
         val collection = MediaStore.Files.getContentUri("external")
 
+        // RELATIVE_PATH is available from Android 10. Keep DATA as a compatibility
+        // fallback for Android 8/9 (minSdk 26), where RELATIVE_PATH is not exposed.
+        val pathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.MediaColumns.RELATIVE_PATH
+        } else {
+            MediaStore.MediaColumns.DATA
+        }
         val projection = arrayOf(
             MediaStore.Files.FileColumns._ID,
             MediaStore.Files.FileColumns.DISPLAY_NAME,
@@ -35,7 +44,7 @@ class MusicScanner @Inject constructor(
             MediaStore.Audio.AudioColumns.ALBUM,
             MediaStore.Audio.AudioColumns.COMPOSER,
             MediaStore.Audio.AudioColumns.DURATION,
-            MediaStore.MediaColumns.DATA,
+            pathColumn,
             MediaStore.Audio.AudioColumns.ALBUM_ID,
             MediaStore.MediaColumns.DATE_ADDED
         )
@@ -78,7 +87,7 @@ class MusicScanner @Inject constructor(
             val albumCol = cursor.getColumnIndex(MediaStore.Audio.AudioColumns.ALBUM)
             val composerCol = cursor.getColumnIndex(MediaStore.Audio.AudioColumns.COMPOSER)
             val durationCol = cursor.getColumnIndex(MediaStore.Audio.AudioColumns.DURATION)
-            val dataCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+            val relativePathCol = cursor.getColumnIndex(pathColumn)
             val albumIdCol = cursor.getColumnIndex(MediaStore.Audio.AudioColumns.ALBUM_ID)
             val dateAddedCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
             val mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
@@ -88,7 +97,12 @@ class MusicScanner @Inject constructor(
                 if (scannedRows++ % 128 == 0) currentCoroutineContext().ensureActive()
                 if (idCol < 0) continue
                 val mediaId = cursor.getLong(idCol)
-                val path = if (dataCol >= 0) cursor.getString(dataCol).orEmpty() else ""
+                val storedPath = if (relativePathCol >= 0) cursor.getString(relativePathCol).orEmpty() else ""
+                val relativePath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    storedPath.trim('/')
+                } else {
+                    storedPath.substringBeforeLast('/', "").trim('/')
+                }
                 val displayName = if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else ""
                 val fallbackTitle = displayName.substringBeforeLast('.').ifBlank { "Unknown title" }
 
@@ -118,11 +132,34 @@ class MusicScanner @Inject constructor(
                     durationMs = duration,
                     contentUri = Uri.withAppendedPath(collection, mediaId.toString()).toString(),
                     albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol) else 0L,
-                    folderPath = path.substringBeforeLast('/', "Downloads"),
+                    folderPath = relativePath.ifBlank { "Unknown folder" },
                     dateAddedSeconds = if (dateAddedCol >= 0) cursor.getLong(dateAddedCol) else 0L
                 )
             }
         }
-        rows.distinctBy { it.mediaId }
+        val uniqueRows = rows.distinctBy { it.mediaId }
+        if (selectedTreeUris.isEmpty()) uniqueRows
+        else {
+            val selectedRelativePaths = selectedTreeUris.mapNotNull { raw ->
+                runCatching {
+                    val documentId = DocumentsContract.getTreeDocumentId(Uri.parse(raw))
+                    // SAF document IDs are commonly "primary:Music" or "<volume-id>:Music".
+                    documentId.substringAfter(':', documentId).trim('/')
+                }.getOrNull()
+            }
+            // Match complete path segments only: selecting Music must include Music/Rock,
+            // but must not accidentally include Music-old or another similarly named folder.
+            if (selectedRelativePaths.any { it.isBlank() }) uniqueRows
+            else uniqueRows.filter { row ->
+                val path = row.folderPath.trim('/')
+                selectedRelativePaths.any { relative ->
+                    path.equals(relative, ignoreCase = true) ||
+                        path.startsWith("$relative/", ignoreCase = true) ||
+                        // Android 8/9 expose absolute DATA paths rather than RELATIVE_PATH.
+                        path.endsWith("/$relative", ignoreCase = true) ||
+                        path.contains("/$relative/", ignoreCase = true)
+                }
+            }
+        }
     }
 }

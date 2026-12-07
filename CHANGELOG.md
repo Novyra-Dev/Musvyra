@@ -1,6 +1,20 @@
 # Changelog
 
-## 1.3.0
+## 1.3.2
+- Precompute normalized search fields once per library refresh instead of rebuilding them on each keystroke.
+- Improve relevance ranking and make album grouping distinguish albums by artist.
+- Show a dedicated no-results state instead of the empty-library prompt when a search has no matches.
+- Filter selected music folders using MediaStore relative paths and complete path-segment matching.
+- Preserve the existing screens, settings, From Novyra section, playback, and artwork support.
+
+
+## 1.3.1
+- Improved token-based, accent-insensitive library search with relevance ranking.
+- Added selectable music folders using Android Storage Access Framework persisted permissions.
+- Added album artwork in track rows and playback metadata.
+- Added “From Novyra” section in Settings.
+
+1.3.0
 - Refined the visual design across library, settings, mini-player, now-playing screen and splash screen.
 - Prevented transient MediaStore query failures from clearing the cached music library.
 - Serialized overlapping library scans.

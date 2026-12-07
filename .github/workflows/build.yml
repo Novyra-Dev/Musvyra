@@ -1,11 +1,10 @@
 name: Build
 
-# Every push builds a signed APK. Pushes to main/master (and v* tags) also publish it to
-# the GitHub Release "v<versionName>", so the README download link always works.
-# Pull requests only build and test. Pushes to any branch build an APK artifact.
+# Every branch push builds an APK artifact. main/master and v* tags can also publish releases.
+# Pull requests only build and test.
 on:
   push:
-    branches: ['**']
+    branches: ["**"]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -15,7 +14,7 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   APP: musvyra
