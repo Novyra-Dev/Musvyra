@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,12 +44,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
@@ -113,13 +120,74 @@ class MainActivity : ComponentActivity() {
             var selectedFolders by remember { mutableStateOf(prefs.getStringSet("music_folders", emptySet())?.toList().orEmpty()) }
             var tracks by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
             var query by remember { mutableStateOf("") }
-            var tab by remember { mutableStateOf("Songs") }
+            var tab by remember { mutableStateOf("Home") }
             var current by remember { mutableStateOf<TrackEntity?>(null) }
             var playing by remember { mutableStateOf(false) }
             var ready by remember { mutableStateOf(false) }
             var scanning by remember { mutableStateOf(false) }
             var splash by remember { mutableStateOf(true) }
             var settingsPage by remember { mutableStateOf(false) }
+            var positionMs by remember { mutableStateOf(0L) }
+            var durationMs by remember { mutableStateOf(0L) }
+            var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
+            var shuffleOn by remember { mutableStateOf(false) }
+
+            // Favorites, recent / most played and playlists live in SharedPreferences.
+            var favorites by remember { mutableStateOf(parseIds(prefs.getString("favorites", "")).toSet()) }
+            var recents by remember { mutableStateOf(parseIds(prefs.getString("recent", ""))) }
+            var playCounts by remember { mutableStateOf(parseCounts(prefs.getString("play_counts", ""))) }
+            var playlists by remember { mutableStateOf(parsePlaylists(prefs.getString("playlists", "[]"))) }
+            var optionsFor by remember { mutableStateOf<TrackEntity?>(null) }
+            var pickerFor by remember { mutableStateOf<TrackEntity?>(null) }
+            var newPlaylistOpen by remember { mutableStateOf(false) }
+            var newPlaylistTrack by remember { mutableStateOf<TrackEntity?>(null) }
+            var deleteTarget by remember { mutableStateOf<String?>(null) }
+
+            fun toggleFavorite(id: Long) {
+                favorites = if (id in favorites) favorites - id else favorites + id
+                prefs.edit().putString("favorites", favorites.joinToString(",")).apply()
+            }
+            fun recordPlay(id: Long) {
+                recents = (listOf(id) + recents.filter { it != id }).take(100)
+                playCounts = playCounts + (id to ((playCounts[id] ?: 0) + 1))
+                prefs.edit().putString("recent", recents.joinToString(",")).putString("play_counts", countsToString(playCounts)).apply()
+            }
+            fun savePlaylists(updated: List<Playlist>) {
+                playlists = updated
+                prefs.edit().putString("playlists", playlistsToString(updated)).apply()
+            }
+            fun createPlaylist(wanted: String, firstTrack: TrackEntity?) {
+                var finalName = wanted
+                var n = 2
+                while (playlists.any { it.name.equals(finalName, ignoreCase = true) }) { finalName = "$wanted $n"; n++ }
+                savePlaylists(playlists + Playlist(finalName, listOfNotNull(firstTrack?.mediaId)))
+            }
+            fun addToPlaylist(target: Playlist, id: Long) {
+                if (id in target.ids) return
+                savePlaylists(playlists.map { if (it.name == target.name) it.copy(ids = it.ids + id) else it })
+            }
+            fun removeFromPlaylist(name: String, id: Long) {
+                savePlaylists(playlists.map { if (it.name == name) it.copy(ids = it.ids.filter { x -> x != id }) else it })
+            }
+            fun deletePlaylist(name: String) { savePlaylists(playlists.filter { it.name != name }) }
+
+            // Back stack: the back gesture returns to the previous page instead of leaving the app.
+            val backStack = remember { mutableStateListOf<Triple<String, String, Boolean>>() }
+            fun navigate(newTab: String, newQuery: String = query, newSettings: Boolean = false) {
+                if (newTab == tab && newQuery == query && newSettings == settingsPage) return
+                backStack.add(Triple(tab, query, settingsPage))
+                if (backStack.size > 30) backStack.removeAt(0)
+                tab = newTab; query = newQuery; settingsPage = newSettings
+            }
+            fun goBack() {
+                if (backStack.isNotEmpty()) {
+                    val (t, q, s) = backStack.removeAt(backStack.lastIndex)
+                    tab = t; query = q; settingsPage = s
+                } else {
+                    tab = "Home"; query = ""; settingsPage = false
+                }
+            }
+            BackHandler(enabled = !splash && (settingsPage || tab != "Home" || query.isNotBlank() || backStack.isNotEmpty())) { goBack() }
 
             val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                 if (uri != null) {
@@ -129,6 +197,14 @@ class MainActivity : ComponentActivity() {
                     prefs.edit().putStringSet("music_folders", updatedFolders.toSet()).apply()
                     lifecycleScope.launch { scanning = true; refresh(updatedFolders) { tracks = it; ready = true }; scanning = false }
                 }
+            }
+
+            // Android 13+ hides the media notification card unless notifications are allowed.
+            val notifRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            fun askNotifications() {
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) notifRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
 
             val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -177,9 +253,12 @@ class MainActivity : ComponentActivity() {
                 var disposed = false
                 val playerListener = object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+                    override fun onRepeatModeChanged(mode: Int) { repeatMode = mode }
+                    override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffleOn = enabled }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         val mediaId = mediaItem?.mediaId?.toLongOrNull()
                         current = mediaId?.let { id -> latestTracks.firstOrNull { it.mediaId == id } }
+                        if (mediaId != null) recordPlay(mediaId)
                     }
                 }
                 future?.addListener({
@@ -188,6 +267,8 @@ class MainActivity : ComponentActivity() {
                             connectedController = controller
                             controller.addListener(playerListener)
                             playing = controller.isPlaying
+                            repeatMode = controller.repeatMode
+                            shuffleOn = controller.shuffleModeEnabled
                             val activeId = controller.currentMediaItem?.mediaId?.toLongOrNull()
                             current = activeId?.let { id -> latestTracks.firstOrNull { it.mediaId == id } }
                         }
@@ -197,6 +278,27 @@ class MainActivity : ComponentActivity() {
                     disposed = true
                     connectedController?.removeListener(playerListener)
                 }
+            }
+
+            // Keeps the seek bar in step with playback while the Now Playing page is open.
+            LaunchedEffect(tab, playing, current) {
+                while (tab == "Now Playing") {
+                    controller()?.let { c ->
+                        positionMs = c.currentPosition.coerceAtLeast(0L)
+                        durationMs = if (c.duration > 0L) c.duration else (current?.durationMs ?: 0L)
+                    }
+                    if (!playing) break
+                    delay(400)
+                }
+            }
+
+            val byId = remember(tracks) { tracks.associateBy { it.mediaId } }
+            fun collectionTracks(key: String): List<TrackEntity> = when {
+                key == "Favorites" -> tracks.filter { it.mediaId in favorites }
+                key == "Recent" -> recents.mapNotNull { byId[it] }
+                key == "Most" -> tracks.filter { (playCounts[it.mediaId] ?: 0) > 0 }.sortedByDescending { playCounts[it.mediaId] ?: 0 }
+                key.startsWith("PL:") -> playlists.firstOrNull { it.name == key.removePrefix("PL:") }?.ids.orEmpty().mapNotNull { byId[it] }
+                else -> emptyList()
             }
 
             val scheme = if (dark) darkColorScheme(
@@ -229,7 +331,7 @@ class MainActivity : ComponentActivity() {
                                     track = track,
                                     playing = playing,
                                     animations = animations,
-                                    onOpen = { settingsPage = false; tab = "Now Playing" },
+                                    onOpen = { navigate("Now Playing") },
                                     onPrevious = { controller()?.seekToPreviousMediaItem() },
                                     onToggle = { controller()?.let { c -> if (c.isPlaying) c.pause() else c.play() } },
                                     onNext = { controller()?.seekToNextMediaItem() }
@@ -252,18 +354,74 @@ class MainActivity : ComponentActivity() {
                                         prefs.edit().putStringSet("music_folders", updatedFolders.toSet()).apply()
                                         lifecycleScope.launch { scanning = true; refresh(updatedFolders) { tracks = it; ready = true }; scanning = false }
                                     },
-                                    onBack = { settingsPage = false; tab = "Songs" }
+                                    onBack = { goBack() }
                                 )
                                 tab == "Now Playing" -> NowPlayingScreen(
                                     current, playing, current?.let { albumArtworkUri(it.albumId) },
-                                    onBack = { tab = "Songs" },
+                                    positionMs = positionMs, durationMs = durationMs,
+                                    repeatMode = repeatMode, shuffleOn = shuffleOn,
+                                    favorite = current?.let { it.mediaId in favorites } == true,
+                                    onFavorite = { current?.let { toggleFavorite(it.mediaId) } },
+                                    onSeek = { ms -> positionMs = ms; controller()?.seekTo(ms) },
+                                    onRepeat = {
+                                        controller()?.let { c ->
+                                            c.repeatMode = when (c.repeatMode) {
+                                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                                else -> Player.REPEAT_MODE_OFF
+                                            }
+                                        }
+                                    },
+                                    onShuffle = { controller()?.let { c -> c.shuffleModeEnabled = !c.shuffleModeEnabled } },
+                                    onBack = { goBack() },
                                     onPrevious = { controller()?.seekToPreviousMediaItem() },
                                     onToggle = { controller()?.let { c -> if (c.isPlaying) c.pause() else c.play() } },
                                     onNext = { controller()?.seekToNextMediaItem() }
                                 )
+                                tab == "Home" -> Column(Modifier.fillMaxSize()) {
+                                    Box(Modifier.padding(horizontal = 6.dp)) {
+                                        Header(onSettings = { navigate(tab, newSettings = true) }, onRefresh = {
+                                            if (!permissionGranted) request.launch(permission)
+                                            else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = it; ready = true }; scanning = false }
+                                        })
+                                    }
+                                    HomeScreen(
+                                        libraryCount = tracks.size,
+                                        folderCount = tracks.map { it.folderPath }.distinct().size,
+                                        favoriteCount = collectionTracks("Favorites").size,
+                                        recentCount = collectionTracks("Recent").size,
+                                        mostCount = collectionTracks("Most").size,
+                                        playlists = playlists,
+                                        onLibrary = { navigate("Songs", "") },
+                                        onFolders = { navigate("Folders", "") },
+                                        onFavorites = { navigate("Favorites", "") },
+                                        onRecent = { navigate("Recent", "") },
+                                        onMost = { navigate("Most", "") },
+                                        onPlaylist = { navigate("PL:" + it.name, "") },
+                                        onNewPlaylist = { newPlaylistTrack = null; newPlaylistOpen = true }
+                                    )
+                                }
+                                tab == "Favorites" || tab == "Recent" || tab == "Most" || tab.startsWith("PL:") -> {
+                                    val list = collectionTracks(tab)
+                                    val playlistName = if (tab.startsWith("PL:")) tab.removePrefix("PL:") else null
+                                    CollectionScreen(
+                                        title = when (tab) { "Favorites" -> "Favorites"; "Recent" -> "Recent play"; "Most" -> "Most played"; else -> playlistName.orEmpty() },
+                                        tracks = list,
+                                        emptyText = when (tab) {
+                                            "Favorites" -> "No favorites yet. Tap ⋮ on a song to add one."
+                                            "Recent" -> "Songs you play will show up here."
+                                            "Most" -> "Your most played songs will show up here."
+                                            else -> "This playlist is empty. Tap ⋮ on a song to add it."
+                                        },
+                                        onBack = { goBack() },
+                                        onPlay = { track -> askNotifications(); play(list, track); current = track; playing = true },
+                                        onMore = { optionsFor = it },
+                                        onDelete = playlistName?.let { name -> { deleteTarget = name } }
+                                    )
+                                }
                                 else -> {
                                     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-                                        Header(onSettings = { settingsPage = true }, onRefresh = {
+                                        Header(onSettings = { navigate(tab, newSettings = true) }, onRefresh = {
                                             if (!permissionGranted) request.launch(permission)
                                             else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = it; ready = true }; scanning = false }
                                         })
@@ -271,7 +429,7 @@ class MainActivity : ComponentActivity() {
                                             tracks = tracks,
                                             selected = tab,
                                             scanning = scanning,
-                                            onSelect = { tab = it }
+                                            onSelect = { navigate(it) }
                                         )
                                         Spacer(Modifier.height(10.dp))
                                         SearchBox(query, { query = it })
@@ -328,13 +486,14 @@ class MainActivity : ComponentActivity() {
                                                             composer = if (showComposer && screen == "Songs") track.composer else "",
                                                             mediaId = track.mediaId,
                                                             artworkUri = albumArtworkUri(track.albumId),
+                                                            onMore = if (screen == "Songs") ({ optionsFor = track }) else null,
                                                             onClick = {
                                                                 if (screen == "Albums" || screen == "Artists" || screen == "Folders") {
-                                                                    query = when (screen) { "Albums" -> track.album; "Artists" -> track.artist; else -> track.folderPath }
-                                                                    tab = "Songs"
+                                                                    navigate("Songs", when (screen) { "Albums" -> track.album; "Artists" -> track.artist; else -> track.folderPath })
                                                                 } else {
                                                                     // Keep the playback queue aligned with the visible result set
                                                                     // (search results, album, artist, or folder), not the whole library.
+                                                                    askNotifications()
                                                                     play(filtered, track)
                                                                     current = track
                                                                     playing = true
@@ -349,6 +508,40 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
+                    optionsFor?.let { t ->
+                        val plName = if (tab.startsWith("PL:")) tab.removePrefix("PL:") else null
+                        TrackOptionsDialog(
+                            track = t,
+                            favorite = t.mediaId in favorites,
+                            inPlaylist = plName,
+                            onFavorite = { toggleFavorite(t.mediaId) },
+                            onAddToPlaylist = { optionsFor = null; pickerFor = t },
+                            onRemoveFromPlaylist = { plName?.let { removeFromPlaylist(it, t.mediaId) } },
+                            onDismiss = { optionsFor = null }
+                        )
+                    }
+                    pickerFor?.let { t ->
+                        PlaylistPickerDialog(
+                            playlists = playlists,
+                            trackId = t.mediaId,
+                            onPick = { addToPlaylist(it, t.mediaId); pickerFor = null },
+                            onNew = { newPlaylistTrack = t; pickerFor = null; newPlaylistOpen = true },
+                            onDismiss = { pickerFor = null }
+                        )
+                    }
+                    if (newPlaylistOpen) NewPlaylistDialog(
+                        onCreate = { createPlaylist(it, newPlaylistTrack); newPlaylistOpen = false; newPlaylistTrack = null },
+                        onDismiss = { newPlaylistOpen = false; newPlaylistTrack = null }
+                    )
+                    deleteTarget?.let { name ->
+                        AlertDialog(
+                            onDismissRequest = { deleteTarget = null },
+                            title = { Text("Delete playlist?") },
+                            text = { Text("\"$name\" will be deleted. Your songs are not touched.") },
+                            confirmButton = { TextButton(onClick = { deletePlaylist(name); deleteTarget = null; goBack() }) { Text("Delete") } },
+                            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } }
+                        )
                     }
                     if (splash && animations) MusvyraSplash(onFinished = { splash = false })
                     else if (splash) LaunchedEffect(Unit) { splash = false }
@@ -421,7 +614,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun albumArtworkUri(albumId: Long): Uri? =
+internal fun albumArtworkUri(albumId: Long): Uri? =
     if (albumId > 0L) Uri.parse("content://media/external/audio/albumart/$albumId") else null
 
 @Composable
@@ -509,14 +702,15 @@ private fun SearchBox(value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun TrackCard(
+internal fun TrackCard(
     title: String,
     subtitle: String,
     duration: Long?,
     composer: String,
     mediaId: Long,
     artworkUri: Uri?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onMore: (() -> Unit)? = null
 ) {
     val palettes = listOf(
         listOf(Color(0xFF7955B8), Color(0xFF302044)),
@@ -546,6 +740,11 @@ private fun TrackCard(
             if (duration != null) {
                 Spacer(Modifier.width(8.dp))
                 Text(formatDuration(duration), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (onMore != null) {
+                IconButton(onClick = onMore, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.MoreVert, "More options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .32f), thickness = .6.dp)
@@ -751,36 +950,70 @@ private fun SettingSwitch(
 @Composable
 private fun NowPlayingScreen(
     track: TrackEntity?, playing: Boolean, artworkUri: Uri?,
+    positionMs: Long, durationMs: Long, repeatMode: Int, shuffleOn: Boolean,
+    favorite: Boolean, onFavorite: () -> Unit,
+    onSeek: (Long) -> Unit, onRepeat: () -> Unit, onShuffle: () -> Unit,
     onBack: () -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit
 ) {
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val total = durationMs.coerceAtLeast(track?.durationMs ?: 0L).coerceAtLeast(1L)
+    val shown = (dragging ?: positionMs.toFloat()).coerceIn(0f, total.toFloat())
+    val active = MaterialTheme.colorScheme.primary
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
-            Text("NOW PLAYING", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+            Column(Modifier.weight(1f)) {
+                Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track?.artist ?: "Choose a track from your library", style = MaterialTheme.typography.bodySmall, color = idle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = onFavorite, enabled = track != null) {
+                Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (favorite) active else idle)
+            }
         }
         Spacer(Modifier.weight(1f))
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp).clip(RoundedCornerShape(36.dp))
+            Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp).clip(RoundedCornerShape(28.dp))
                 .background(Brush.linearGradient(listOf(Color(0xFFB59AFF), Color(0xFF6344B0), Color(0xFF21172F)))),
             contentAlignment = Alignment.Center
         ) {
             if (artworkUri != null) AsyncImage(model = artworkUri, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Icon(Icons.Default.GraphicEq, null, tint = Color.White.copy(alpha = .94f), modifier = Modifier.size(118.dp))
         }
-        Spacer(Modifier.height(30.dp))
-        Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(track?.artist ?: "Choose a track from your library", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         track?.composer?.takeIf { it.isNotBlank() }?.let {
-            Spacer(Modifier.height(5.dp))
-            Text("Composed by $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(10.dp))
+            Text("Composed by $it", style = MaterialTheme.typography.labelMedium, color = active)
         }
-        Spacer(Modifier.height(30.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.weight(1f))
+
+        Slider(
+            value = shown,
+            onValueChange = { dragging = it },
+            onValueChangeFinished = { dragging?.let { onSeek(it.toLong()) }; dragging = null },
+            valueRange = 0f..total.toFloat(),
+            enabled = track != null,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Text(formatDuration(shown.toLong()), style = MaterialTheme.typography.labelMedium, color = idle)
+            Spacer(Modifier.weight(1f))
+            Text(formatDuration(total), style = MaterialTheme.typography.labelMedium, color = idle)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onRepeat) {
+                Icon(
+                    if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                    "Repeat", tint = if (repeatMode == Player.REPEAT_MODE_OFF) idle else active
+                )
+            }
             IconButton(onClick = onPrevious, modifier = Modifier.size(58.dp)) { Icon(Icons.Default.SkipPrevious, "Previous", modifier = Modifier.size(34.dp)) }
             FilledIconButton(onClick = onToggle, modifier = Modifier.size(76.dp)) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", modifier = Modifier.size(42.dp)) }
             IconButton(onClick = onNext, modifier = Modifier.size(58.dp)) { Icon(Icons.Default.SkipNext, "Next", modifier = Modifier.size(34.dp)) }
+            IconButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffleOn) active else idle) }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(24.dp))
     }
 }
 

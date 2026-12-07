@@ -1,3 +1,19 @@
+# Changelog
+
+## 1.3.11 — Home screen
+- New home screen with cards: Library, Folder, Favorite, Recent Play, Most Play, and your Playlists (create with +).
+- Tap ⋮ on a song to add it to favorites or a playlist; a heart on the Now Playing page also toggles favorite.
+- Back from the home screen exits; back from anywhere else returns to the previous page.
+
+## 1.3.10 — Now Playing controls
+- Now Playing page now has a seek bar (drag to jump) with elapsed and total time, repeat (off / all / one) and shuffle buttons, and the title and artist at the top.
+
+## 1.3.9 — Media card
+- Shows the standard media card in the notification shade and lock screen (previous, play/pause, next, seek bar). Tapping it opens the app. Asks for notification permission on Android 13+ the first time you play a song.
+
+## 1.3.8 — Back navigation
+- The system back gesture/button now returns to the previous page instead of closing the app. It exits only from the main Songs screen.
+
 # Musvyra 1.3.4
 
 - Reduced home-screen density: compact horizontal library filters, tighter header/search spacing, and smaller track rows.
