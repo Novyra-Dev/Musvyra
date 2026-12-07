@@ -88,9 +88,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private val Violet = Color(0xFFC1A8FF)
-private val Ink = Color(0xFF0A0910)
-private val Panel = Color(0xFF171522)
+private val Violet = Color(0xFFC5AEFF)
+private val Ink = Color(0xFF101014)
+private val Panel = Color(0xFF1B1B21)
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -205,14 +205,20 @@ class MainActivity : ComponentActivity() {
                 onSurface = Color(0xFFF4F0FF), onSurfaceVariant = Color(0xFFB7B0C7),
                 outlineVariant = Color(0xFF393447)
             ) else lightColorScheme(
-                primary = Color(0xFF6042A8), background = Color(0xFFF7F4FC),
-                surface = Color.White, surfaceVariant = Color(0xFFEDE7F7)
+                primary = Color(0xFF6042A8), onPrimary = Color.White,
+                background = Color(0xFFF7F4FC), onBackground = Color(0xFF17131F),
+                surface = Color.White, onSurface = Color(0xFF17131F),
+                surfaceVariant = Color(0xFFEDE7F7), onSurfaceVariant = Color(0xFF625B70),
+                outlineVariant = Color(0xFFD8D0E4)
             )
 
             MaterialTheme(colorScheme = scheme) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Scaffold(
                         containerColor = Color.Transparent,
+                        // Transparent Scaffold surfaces otherwise inherit Compose's default
+                        // black LocalContentColor, making labels/icons disappear on dark UI.
+                        contentColor = MaterialTheme.colorScheme.onBackground,
                         bottomBar = {
                             AnimatedVisibility(
                                 visible = current != null && tab != "Now Playing" && !settingsPage,
@@ -267,9 +273,9 @@ class MainActivity : ComponentActivity() {
                                             scanning = scanning,
                                             onSelect = { tab = it }
                                         )
-                                        Spacer(Modifier.height(16.dp))
+                                        Spacer(Modifier.height(10.dp))
                                         SearchBox(query, { query = it })
-                                        Spacer(Modifier.height(16.dp))
+                                        Spacer(Modifier.height(10.dp))
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                             Column {
                                                 Text(if (tab == "Songs") "YOUR LIBRARY" else "EXPLORE $tab", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)
@@ -304,8 +310,8 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 )
                                                 else -> LazyColumn(
-                                                    contentPadding = PaddingValues(bottom = 20.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                                    contentPadding = PaddingValues(bottom = 24.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(0.dp)
                                                 ) {
                                                     items(filtered, key = { it.mediaId }) { track ->
                                                         val primary = when (screen) { "Albums" -> track.album; "Artists" -> track.artist; "Folders" -> track.folderPath.substringAfterLast('/'); else -> track.title }
@@ -327,7 +333,9 @@ class MainActivity : ComponentActivity() {
                                                                     query = when (screen) { "Albums" -> track.album; "Artists" -> track.artist; else -> track.folderPath }
                                                                     tab = "Songs"
                                                                 } else {
-                                                                    play(tracks, track)
+                                                                    // Keep the playback queue aligned with the visible result set
+                                                                    // (search results, album, artist, or folder), not the whole library.
+                                                                    play(filtered, track)
                                                                     current = track
                                                                     playing = true
                                                                 }
@@ -353,8 +361,14 @@ class MainActivity : ComponentActivity() {
         refreshMutex.withLock {
             try {
                 val rows = scanner.scan(selectedFolders)
-                trackDao.sync(rows)
-                done(rows)
+                // A zero-row MediaStore response can be transient (indexing/provider lag).
+                // Do not wipe a previously populated library because of one empty scan.
+                if (rows.isEmpty() && trackDao.count() > 0) {
+                    done(trackDao.snapshot())
+                } else {
+                    trackDao.sync(rows)
+                    done(rows)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -413,21 +427,21 @@ private fun albumArtworkUri(albumId: Long): Uri? =
 @Composable
 private fun Header(onSettings: () -> Unit, onRefresh: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 14.dp),
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFFC8B4FF), Color(0xFF6946C5)))),
+            Modifier.size(44.dp).clip(RoundedCornerShape(15.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFFD8C8FF), Color(0xFF7654C8)))),
             contentAlignment = Alignment.Center
-        ) { Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(29.dp)) }
+        ) { Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(26.dp)) }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("MUSVYRA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)
-            Text("Music, without the noise.", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text("MUSVYRA", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.ExtraBold, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)
+            Text("Your sound, your space", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Refresh library") }
-        IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
+        IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Refresh library", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -445,30 +459,31 @@ private fun LibraryDashboard(
         Triple("Albums", albumCount, Icons.Default.GraphicEq),
         Triple("Artists", artistCount, Icons.Default.GraphicEq)
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         tiles.forEach { (name, count, icon) ->
             val active = selected == name
-            Column(
-                Modifier.weight(1f)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surface)
-                    .clickable { onSelect(name) }
-                    .padding(horizontal = 12.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.Start
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.weight(1f))
-                    Text(if (scanning) "…" else count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                }
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    if (name == "Songs") "LIBRARY" else name.uppercase(),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
+            Surface(
+                onClick = { onSelect(name) },
+                shape = RoundedCornerShape(14.dp),
+                color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                 )
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(if (scanning) "…" else count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }
@@ -511,21 +526,19 @@ private fun TrackCard(
         listOf(Color(0xFF4D8A82), Color(0xFF1E3C3A))
     )
     val colors = palettes[Math.floorMod(mediaId, palettes.size.toLong()).toInt()]
-    Surface(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(19.dp),
-        tonalElevation = 1.dp
-    ) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(54.dp).clip(RoundedCornerShape(11.dp)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
                 if (artworkUri != null) AsyncImage(
                     model = artworkUri, contentDescription = "Album artwork",
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
                 ) else Icon(Icons.Default.MusicNote, null, tint = Color.White, modifier = Modifier.size(25.dp))
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title.ifBlank { "Unknown title" }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle.ifBlank { "Unknown artist" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (composer.isNotBlank()) Text("Composer · $composer", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -535,6 +548,7 @@ private fun TrackCard(
                 Text(formatDuration(duration), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .32f), thickness = .6.dp)
     }
 }
 
@@ -692,7 +706,7 @@ private fun SettingsScreen(
                         }
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text("Musvyra 1.3.2", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Musvyra 1.3.6", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text("Your music. Your space.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

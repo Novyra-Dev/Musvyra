@@ -1,4 +1,13 @@
+# Musvyra 1.3.4
+
+- Reduced home-screen density: compact horizontal library filters, tighter header/search spacing, and smaller track rows.
+- Made selected-folder filtering fail-safe: when Android OEM SAF document IDs do not match MediaStore paths, the full indexed library remains visible rather than returning an empty screen.
+- Preserved the existing library, search, artwork, settings, and Novyra sections.
+
 # Changelog
+
+## 1.3.6 — Playback queue correctness
+- Playback now queues the currently visible list, so searches and album/artist/folder views do not unexpectedly continue through unrelated library tracks.
 
 ## 1.3.2
 - Precompute normalized search fields once per library refresh instead of rebuilding them on each keystroke.
@@ -43,3 +52,16 @@
 
 ## 1.0.0
 - Initial local music library and Media3 playback implementation.
+
+## 1.3.3 - Media discovery and contrast fixes
+- Read tracks from Android's dedicated `MediaStore.Audio.Media` collection instead of the generic Files collection.
+- Keep an existing cached library when MediaStore temporarily returns an empty result.
+- Improve selected-folder path matching for SAF tree URIs and Android 8/9 absolute paths.
+- Set an explicit Compose Scaffold content color so text and icons remain visible on dark backgrounds.
+- Define explicit foreground colors for the light color scheme as well.
+
+## 1.3.5 — Library visual refresh
+- Refined the app's dark palette and top-level brand header.
+- Reworked library entries into a cleaner, compact artwork-and-metadata list with subtle separators.
+- Reduced excess spacing between tracks to make long libraries easier to scan.
+- Kept the existing playback, scanning, search, folder, and settings flows intact.
