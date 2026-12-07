@@ -22,6 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
@@ -31,6 +37,9 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +47,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -199,46 +210,158 @@ private fun PlaylistTile(playlist: Playlist, modifier: Modifier, onClick: () -> 
 
 // ---------- favorites / recent / most played / one playlist ----------
 
+/** Actions behind the ⋮ menu of a playlist screen. Every list-wide action receives the tracks currently shown. */
+internal class PlaylistMenuActions(
+    val onAddSongs: () -> Unit,
+    val onShuffleAll: (List<TrackEntity>) -> Unit,
+    val onPlayNext: (List<TrackEntity>) -> Unit,
+    val onAddToQueue: (List<TrackEntity>) -> Unit,
+    val onAddToPlaylist: (List<TrackEntity>) -> Unit,
+    val onRename: () -> Unit,
+    val onAddToHome: () -> Unit,
+    val onDelete: () -> Unit,
+    val onRemoveSelected: (List<TrackEntity>) -> Unit,
+    val onMove: (from: Int, to: Int) -> Unit
+)
+
+private val PLAYLIST_SORT_OPTIONS = listOf("Custom order", "Title", "Artist", "Album", "Duration", "Date added")
+
+private fun sortTracks(tracks: List<TrackEntity>, option: String): List<TrackEntity> = when (option) {
+    "Title" -> tracks.sortedBy { it.title.lowercase() }
+    "Artist" -> tracks.sortedBy { it.artist.lowercase() }
+    "Album" -> tracks.sortedBy { it.album.lowercase() }
+    "Duration" -> tracks.sortedBy { it.durationMs }
+    "Date added" -> tracks.sortedByDescending { it.dateAddedSeconds }
+    else -> tracks
+}
+
 @Composable
 internal fun CollectionScreen(
     title: String,
     tracks: List<TrackEntity>,
     emptyText: String,
     onBack: () -> Unit,
-    onPlay: (TrackEntity) -> Unit,
+    onPlay: (TrackEntity, List<TrackEntity>) -> Unit,
     onMore: (TrackEntity) -> Unit,
-    onDelete: (() -> Unit)? = null
+    menu: PlaylistMenuActions? = null
 ) {
+    var sortOption by rememberSaveable(title) { mutableStateOf("Custom order") }
+    var searching by remember(title) { mutableStateOf(false) }
+    var searchText by remember(title) { mutableStateOf("") }
+    var menuOpen by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    val selected = remember(title) { mutableStateListOf<Long>() }
+    val selecting = selected.isNotEmpty()
+
+    val shown = remember(tracks, sortOption, searchText) {
+        val q = searchText.trim()
+        val filtered = if (q.isEmpty()) tracks else tracks.filter {
+            it.title.contains(q, true) || it.artist.contains(q, true) || it.album.contains(q, true)
+        }
+        sortTracks(filtered, sortOption)
+    }
+    val picked = shown.filter { it.mediaId in selected }
+    // Dragging only makes sense for the playlist's own order, with nothing filtered out.
+    val canReorder = menu != null && !selecting && sortOption == "Custom order" && searchText.isBlank()
+    val listState = rememberLazyListState()
+    val reorder = rememberReorder(shown, { it.mediaId }, listState) { from, to -> menu?.onMove?.invoke(from, to) }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${tracks.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (selecting) {
+                IconButton(onClick = { selected.clear() }) { Icon(Icons.Default.Close, "Cancel selection") }
+                Text("${selected.size} selected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { selected.clear(); selected.addAll(shown.map { it.mediaId }) }) { Text("All") }
+            } else if (searching) {
+                IconButton(onClick = { searching = false; searchText = "" }) { Icon(Icons.Default.ArrowBack, "Close search") }
+                OutlinedTextField(
+                    value = searchText, onValueChange = { searchText = it }, singleLine = true,
+                    placeholder = { Text("Search") }, modifier = Modifier.weight(1f)
+                )
+            } else {
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${tracks.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (menu != null) IconButton(onClick = menu.onAddSongs) { Icon(Icons.Default.Add, "Add songs") }
+                if (menu != null) IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, "Search") }
             }
-            if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "Delete playlist") }
+            if (menu != null) Box {
+                IconButton(onClick = { sortMenu = false; menuOpen = true }) { Icon(Icons.Default.MoreVert, "More options") }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false; sortMenu = false }) {
+                    if (sortMenu) {
+                        PLAYLIST_SORT_OPTIONS.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(if (option == sortOption) "$option  ✓" else option) },
+                                onClick = { sortOption = option; menuOpen = false; sortMenu = false }
+                            )
+                        }
+                    } else if (selecting) {
+                        DropdownMenuItem(text = { Text("Play next") }, onClick = { menuOpen = false; menu.onPlayNext(picked); selected.clear() })
+                        DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menuOpen = false; menu.onAddToQueue(picked); selected.clear() })
+                        DropdownMenuItem(text = { Text("Add to playlist") }, onClick = { menuOpen = false; menu.onAddToPlaylist(picked); selected.clear() })
+                        DropdownMenuItem(text = { Text("Remove from list") }, onClick = { menuOpen = false; menu.onRemoveSelected(picked); selected.clear() })
+                    } else {
+                        DropdownMenuItem(text = { Text("Select") }, onClick = { menuOpen = false; shown.firstOrNull()?.let { selected.add(it.mediaId) } })
+                        DropdownMenuItem(text = { Text("Shuffle all") }, onClick = { menuOpen = false; menu.onShuffleAll(shown) })
+                        DropdownMenuItem(text = { Text("Play next") }, onClick = { menuOpen = false; menu.onPlayNext(shown) })
+                        DropdownMenuItem(
+                            text = { Text("Sort by") },
+                            trailingIcon = { Icon(Icons.Default.KeyboardArrowRight, null) },
+                            onClick = { sortMenu = true }
+                        )
+                        DropdownMenuItem(text = { Text("Rename") }, onClick = { menuOpen = false; menu.onRename() })
+                        DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menuOpen = false; menu.onAddToQueue(shown) })
+                        DropdownMenuItem(text = { Text("Add to playlist") }, onClick = { menuOpen = false; menu.onAddToPlaylist(shown) })
+                        DropdownMenuItem(text = { Text("Add to home screen") }, onClick = { menuOpen = false; menu.onAddToHome() })
+                        DropdownMenuItem(text = { Text("Delete list") }, onClick = { menuOpen = false; menu.onDelete() })
+                    }
+                }
+            }
         }
-        if (tracks.isEmpty()) {
+        if (shown.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (tracks.isEmpty()) emptyText else "No matching songs.", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(32.dp)
                 )
             }
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(tracks, key = { it.mediaId }) { track ->
-                    TrackCard(
-                        title = track.title,
-                        subtitle = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString("  ·  "),
-                        duration = track.durationMs,
-                        composer = "",
-                        mediaId = track.mediaId,
-                        artworkUri = albumArtworkUri(track.albumId),
-                        onClick = { onPlay(track) },
-                        onMore = { onMore(track) }
-                    )
+            LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(reorder.display, key = { it.mediaId }) { track ->
+                    val isSelected = track.mediaId in selected
+                    val rowColor = if (reorder.draggedKey == track.mediaId) MaterialTheme.colorScheme.background else Color.Transparent
+                    Row(
+                        Modifier.fillMaxWidth().reorderRow(reorder, track.mediaId).background(rowColor),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (selecting) Checkbox(
+                            checked = isSelected,
+                            onCheckedChange = { if (isSelected) selected.remove(track.mediaId) else selected.add(track.mediaId) }
+                        )
+                        if (canReorder) Icon(
+                            Icons.Default.DragHandle, "Reorder",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(34.dp).dragHandle(reorder, track.mediaId).padding(5.dp)
+                        )
+                        Box(Modifier.weight(1f)) {
+                            TrackCard(
+                                title = track.title,
+                                subtitle = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString("  \u00b7  "),
+                                duration = track.durationMs,
+                                composer = "",
+                                mediaId = track.mediaId,
+                                artworkUri = albumArtworkUri(track.albumId),
+                                onClick = {
+                                    if (selecting) { if (isSelected) selected.remove(track.mediaId) else selected.add(track.mediaId) }
+                                    else onPlay(track, reorder.display)
+                                },
+                                onMore = if (selecting) null else ({ onMore(track) })
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -321,6 +444,64 @@ internal fun NewPlaylistDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit
         confirmButton = {
             TextButton(onClick = { onCreate(name.trim()) }, enabled = name.isNotBlank()) { Text("Create") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+internal fun RenamePlaylistDialog(current: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename playlist") },
+        text = {
+            OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text("Name") })
+        },
+        confirmButton = {
+            TextButton(onClick = { onRename(name.trim()) }, enabled = name.isNotBlank()) { Text("Rename") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+internal fun AddSongsDialog(candidates: List<TrackEntity>, onAdd: (List<Long>) -> Unit, onDismiss: () -> Unit) {
+    var filter by remember { mutableStateOf("") }
+    val chosen = remember { mutableStateListOf<Long>() }
+    val visible = remember(candidates, filter) {
+        val q = filter.trim()
+        if (q.isEmpty()) candidates else candidates.filter { it.title.contains(q, true) || it.artist.contains(q, true) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add songs") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = filter, onValueChange = { filter = it }, singleLine = true,
+                    placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth()
+                )
+                LazyColumn(Modifier.fillMaxWidth().height(320.dp)) {
+                    items(visible, key = { it.mediaId }) { track ->
+                        val on = track.mediaId in chosen
+                        Row(
+                            Modifier.fillMaxWidth().clickable { if (on) chosen.remove(track.mediaId) else chosen.add(track.mediaId) },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked = on, onCheckedChange = { if (on) chosen.remove(track.mediaId) else chosen.add(track.mediaId) })
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title.ifBlank { "Unknown title" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    track.artist.ifBlank { "Unknown artist" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onAdd(chosen.toList()) }, enabled = chosen.isNotEmpty()) { Text("Add (${chosen.size})") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

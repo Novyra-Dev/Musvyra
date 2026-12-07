@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.13 - Queue, reorder and speed
+- New Queue screen (button on Now Playing): see what plays next, tap a song to jump to it, remove songs, drag the handle to reorder, and Clear upcoming.
+- Playlists: drag the handle on a song to change its position. Handles show when the sort is Custom order and there is no search.
+- Playback speed from 0.5x to 2x on Now Playing, with a switch to make the pitch follow the speed (nightcore style). The choice is remembered.
+
+## 1.3.12 - Playlist menu
+- Playlist screens now have the + (add songs), search and ⋮ buttons. The menu has Select, Shuffle all, Play next, Sort by, Rename, Add to queue, Add to playlist, Add to home screen and Delete list.
+- Select mode lets you play next, queue, copy to another playlist or remove several songs at once.
+- Add to home screen pins a shortcut that opens the playlist directly.
+- Build: the CI now has the same English-only check as Shelf, and the repository has DEVELOPERS.md and a Download section in the README.
+
 ## 1.3.11 — Home screen
 - New home screen with cards: Library, Folder, Favorite, Recent Play, Most Play, and your Playlists (create with +).
 - Tap ⋮ on a song to add it to favorites or a playlist; a heart on the Now Playing page also toggles favorite.

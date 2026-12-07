@@ -62,6 +62,23 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "Using the key from repository secrets"
 
+      - name: English-only check
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib, re, sys
+          bad = []
+          for d in pathlib.Path("app/src/main/res").glob("values-*"):
+              if d.name != "values-night":
+                  bad.append(f"{d}: translations are not allowed, see DEVELOPERS.md")
+          rx = re.compile("[\u0590-\u08FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0400-\u04FF]")
+          for f in pathlib.Path("app/src").rglob("*"):
+              if f.is_file() and f.suffix in {".kt", ".xml", ".kts", ".pro"}:
+                  if rx.search(f.read_text(encoding="utf-8")):
+                      bad.append(f"{f}: non-English characters, see DEVELOPERS.md")
+          print("\n".join(bad) or "English-only check passed")
+          sys.exit(1 if bad else 0)
+          PYEOF
+
       - name: Unit tests
         shell: bash
         run: |

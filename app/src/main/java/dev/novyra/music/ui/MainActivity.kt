@@ -2,6 +2,11 @@ package dev.novyra.music.ui
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
+import android.widget.Toast
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
@@ -60,7 +65,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -77,6 +84,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -105,9 +113,18 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var trackDao: TrackDao
     private val refreshMutex = Mutex()
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    // Playlist requested by a home-screen shortcut; consumed by the UI once the playlists are loaded.
+    private var pendingPlaylist by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingPlaylist = intent.getStringExtra(EXTRA_PLAYLIST)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingPlaylist = intent?.getStringExtra(EXTRA_PLAYLIST)
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
 
@@ -142,6 +159,15 @@ class MainActivity : ComponentActivity() {
             var newPlaylistOpen by remember { mutableStateOf(false) }
             var newPlaylistTrack by remember { mutableStateOf<TrackEntity?>(null) }
             var deleteTarget by remember { mutableStateOf<String?>(null) }
+            var renameTarget by remember { mutableStateOf<String?>(null) }
+            var addSongsFor by remember { mutableStateOf<String?>(null) }
+            var queue by remember { mutableStateOf<List<QueueEntry>>(emptyList()) }
+            var queueIndex by remember { mutableStateOf(-1) }
+            var speed by remember { mutableStateOf(prefs.getFloat("speed", 1f)) }
+            var pitchLinked by remember { mutableStateOf(prefs.getBoolean("pitch_linked", false)) }
+            var speedDialog by remember { mutableStateOf(false) }
+            var bulkPickerFor by remember { mutableStateOf<List<TrackEntity>?>(null) }
+            var newPlaylistBulk by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
 
             fun toggleFavorite(id: Long) {
                 favorites = if (id in favorites) favorites - id else favorites + id
@@ -156,11 +182,11 @@ class MainActivity : ComponentActivity() {
                 playlists = updated
                 prefs.edit().putString("playlists", playlistsToString(updated)).apply()
             }
-            fun createPlaylist(wanted: String, firstTrack: TrackEntity?) {
+            fun createPlaylist(wanted: String, firstTrack: TrackEntity?, extra: List<TrackEntity> = emptyList()) {
                 var finalName = wanted
                 var n = 2
                 while (playlists.any { it.name.equals(finalName, ignoreCase = true) }) { finalName = "$wanted $n"; n++ }
-                savePlaylists(playlists + Playlist(finalName, listOfNotNull(firstTrack?.mediaId)))
+                savePlaylists(playlists + Playlist(finalName, (listOfNotNull(firstTrack?.mediaId) + extra.map { it.mediaId }).distinct()))
             }
             fun addToPlaylist(target: Playlist, id: Long) {
                 if (id in target.ids) return
@@ -170,6 +196,21 @@ class MainActivity : ComponentActivity() {
                 savePlaylists(playlists.map { if (it.name == name) it.copy(ids = it.ids.filter { x -> x != id }) else it })
             }
             fun deletePlaylist(name: String) { savePlaylists(playlists.filter { it.name != name }) }
+            fun addAllToPlaylist(target: Playlist, ids: List<Long>) {
+                savePlaylists(playlists.map { if (it.name == target.name) it.copy(ids = it.ids + ids.filter { id -> id !in it.ids }.distinct()) else it })
+            }
+            fun reorderPlaylist(name: String, byId: Map<Long, TrackEntity>, from: Int, to: Int) {
+                val playlist = playlists.firstOrNull { it.name == name } ?: return
+                val present = playlist.ids.filter { it in byId }.toMutableList()
+                if (from !in present.indices || to !in present.indices) return
+                present.add(to, present.removeAt(from))
+                // Ids of songs that are not on the phone right now stay in the list, at the end.
+                val missing = playlist.ids.filter { it !in byId }
+                savePlaylists(playlists.map { if (it.name == name) it.copy(ids = present + missing) else it })
+            }
+            fun removeAllFromPlaylist(name: String, ids: Set<Long>) {
+                savePlaylists(playlists.map { if (it.name == name) it.copy(ids = it.ids.filter { x -> x !in ids }) else it })
+            }
 
             // Back stack: the back gesture returns to the previous page instead of leaving the app.
             val backStack = remember { mutableStateListOf<Triple<String, String, Boolean>>() }
@@ -186,6 +227,21 @@ class MainActivity : ComponentActivity() {
                 } else {
                     tab = "Home"; query = ""; settingsPage = false
                 }
+            }
+            fun renamePlaylist(old: String, wanted: String) {
+                if (wanted.equals(old, ignoreCase = true) && wanted == old) return
+                var finalName = wanted
+                var n = 2
+                while (playlists.any { !it.name.equals(old, ignoreCase = true) && it.name.equals(finalName, ignoreCase = true) }) { finalName = "$wanted $n"; n++ }
+                savePlaylists(playlists.map { if (it.name == old) it.copy(name = finalName) else it })
+                val oldKey = "PL:$old"; val newKey = "PL:$finalName"
+                if (tab == oldKey) tab = newKey
+                for (i in backStack.indices) if (backStack[i].first == oldKey) backStack[i] = backStack[i].copy(first = newKey)
+            }
+            LaunchedEffect(pendingPlaylist, playlists) {
+                val name = pendingPlaylist ?: return@LaunchedEffect
+                if (playlists.any { it.name == name }) navigate("PL:$name", "")
+                pendingPlaylist = null
             }
             BackHandler(enabled = !splash && (settingsPage || tab != "Home" || query.isNotBlank() || backStack.isNotEmpty())) { goBack() }
 
@@ -247,6 +303,28 @@ class MainActivity : ComponentActivity() {
             }
 
             val latestTracks by rememberUpdatedState(tracks)
+            fun syncQueue() {
+                val c = controller() ?: return
+                val known = latestTracks.associateBy { it.mediaId }
+                val seen = HashMap<Long, Int>()
+                queue = (0 until c.mediaItemCount).map { i ->
+                    val item = c.getMediaItemAt(i)
+                    val id = item.mediaId.toLongOrNull() ?: -1L
+                    val occurrence = seen[id] ?: 0
+                    seen[id] = occurrence + 1
+                    QueueEntry(
+                        uid = "$id:$occurrence", mediaId = id,
+                        title = item.mediaMetadata.title?.toString().orEmpty(),
+                        artist = item.mediaMetadata.artist?.toString().orEmpty(),
+                        artworkUri = item.mediaMetadata.artworkUri,
+                        durationMs = known[id]?.durationMs
+                    )
+                }
+                queueIndex = c.currentMediaItemIndex
+            }
+            fun applySpeed() {
+                controller()?.setPlaybackParameters(PlaybackParameters(speed, if (pitchLinked) speed else 1f))
+            }
             DisposableEffect(controllerFuture) {
                 val future = controllerFuture
                 var connectedController: MediaController? = null
@@ -255,7 +333,9 @@ class MainActivity : ComponentActivity() {
                     override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
                     override fun onRepeatModeChanged(mode: Int) { repeatMode = mode }
                     override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffleOn = enabled }
+                    override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { syncQueue() }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        syncQueue()
                         val mediaId = mediaItem?.mediaId?.toLongOrNull()
                         current = mediaId?.let { id -> latestTracks.firstOrNull { it.mediaId == id } }
                         if (mediaId != null) recordPlay(mediaId)
@@ -269,6 +349,8 @@ class MainActivity : ComponentActivity() {
                             playing = controller.isPlaying
                             repeatMode = controller.repeatMode
                             shuffleOn = controller.shuffleModeEnabled
+                            applySpeed()
+                            syncQueue()
                             val activeId = controller.currentMediaItem?.mediaId?.toLongOrNull()
                             current = activeId?.let { id -> latestTracks.firstOrNull { it.mediaId == id } }
                         }
@@ -279,6 +361,8 @@ class MainActivity : ComponentActivity() {
                     connectedController?.removeListener(playerListener)
                 }
             }
+
+            LaunchedEffect(tab) { if (tab == "Queue") syncQueue() }
 
             // Keeps the seek bar in step with playback while the Now Playing page is open.
             LaunchedEffect(tab, playing, current) {
@@ -362,6 +446,7 @@ class MainActivity : ComponentActivity() {
                                     repeatMode = repeatMode, shuffleOn = shuffleOn,
                                     favorite = current?.let { it.mediaId in favorites } == true,
                                     onFavorite = { current?.let { toggleFavorite(it.mediaId) } },
+                                    speed = speed, onSpeed = { speedDialog = true }, onQueue = { navigate("Queue") },
                                     onSeek = { ms -> positionMs = ms; controller()?.seekTo(ms) },
                                     onRepeat = {
                                         controller()?.let { c ->
@@ -377,6 +462,21 @@ class MainActivity : ComponentActivity() {
                                     onPrevious = { controller()?.seekToPreviousMediaItem() },
                                     onToggle = { controller()?.let { c -> if (c.isPlaying) c.pause() else c.play() } },
                                     onNext = { controller()?.seekToNextMediaItem() }
+                                )
+                                tab == "Queue" -> QueueScreen(
+                                    entries = queue,
+                                    currentIndex = queueIndex,
+                                    onBack = { goBack() },
+                                    onPlayAt = { i -> controller()?.let { c -> c.seekToDefaultPosition(i); c.play() } },
+                                    onRemove = { i -> controller()?.removeMediaItem(i) },
+                                    onMove = { from, to -> controller()?.moveMediaItem(from, to) },
+                                    onClearUpcoming = {
+                                        controller()?.let { c ->
+                                            val end = c.mediaItemCount
+                                            val first = c.currentMediaItemIndex + 1
+                                            if (first in 1 until end) c.removeMediaItems(first, end)
+                                        }
+                                    }
                                 )
                                 tab == "Home" -> Column(Modifier.fillMaxSize()) {
                                     Box(Modifier.padding(horizontal = 6.dp)) {
@@ -411,12 +511,31 @@ class MainActivity : ComponentActivity() {
                                             "Favorites" -> "No favorites yet. Tap ⋮ on a song to add one."
                                             "Recent" -> "Songs you play will show up here."
                                             "Most" -> "Your most played songs will show up here."
-                                            else -> "This playlist is empty. Tap ⋮ on a song to add it."
+                                            else -> "This playlist is empty. Tap + to add songs."
                                         },
                                         onBack = { goBack() },
-                                        onPlay = { track -> askNotifications(); play(list, track); current = track; playing = true },
+                                        onPlay = { track, shown -> askNotifications(); play(shown, track); current = track; playing = true },
                                         onMore = { optionsFor = it },
-                                        onDelete = playlistName?.let { name -> { deleteTarget = name } }
+                                        menu = playlistName?.let { name ->
+                                            PlaylistMenuActions(
+                                                onAddSongs = { addSongsFor = name },
+                                                onShuffleAll = { shown ->
+                                                    if (shown.isNotEmpty()) {
+                                                        askNotifications()
+                                                        val mixed = shown.shuffled()
+                                                        play(mixed, mixed.first()); current = mixed.first(); playing = true
+                                                    }
+                                                },
+                                                onPlayNext = { shown -> enqueue(shown, next = true) },
+                                                onAddToQueue = { shown -> enqueue(shown, next = false) },
+                                                onAddToPlaylist = { shown -> if (shown.isNotEmpty()) bulkPickerFor = shown },
+                                                onRename = { renameTarget = name },
+                                                onAddToHome = { pinPlaylistShortcut(name) },
+                                                onDelete = { deleteTarget = name },
+                                                onRemoveSelected = { picked -> removeAllFromPlaylist(name, picked.map { it.mediaId }.toSet()) },
+                                                onMove = { from, to -> reorderPlaylist(name, byId, from, to) }
+                                            )
+                                        }
                                     )
                                 }
                                 else -> {
@@ -530,9 +649,40 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { pickerFor = null }
                         )
                     }
+                    if (speedDialog) SpeedDialog(
+                        speed = speed,
+                        pitchLinked = pitchLinked,
+                        onSpeed = { speed = it; prefs.edit().putFloat("speed", it).apply(); applySpeed() },
+                        onPitchLinked = { pitchLinked = it; prefs.edit().putBoolean("pitch_linked", it).apply(); applySpeed() },
+                        onDismiss = { speedDialog = false }
+                    )
+                    bulkPickerFor?.let { picked ->
+                        PlaylistPickerDialog(
+                            playlists = playlists,
+                            trackId = -1L,
+                            onPick = { addAllToPlaylist(it, picked.map { t -> t.mediaId }); bulkPickerFor = null },
+                            onNew = { newPlaylistBulk = picked; newPlaylistOpen = true; bulkPickerFor = null },
+                            onDismiss = { bulkPickerFor = null }
+                        )
+                    }
+                    renameTarget?.let { old ->
+                        RenamePlaylistDialog(
+                            current = old,
+                            onRename = { renamePlaylist(old, it); renameTarget = null },
+                            onDismiss = { renameTarget = null }
+                        )
+                    }
+                    addSongsFor?.let { name ->
+                        val existing = playlists.firstOrNull { it.name == name }?.ids.orEmpty().toSet()
+                        AddSongsDialog(
+                            candidates = remember(tracks, existing) { tracks.filter { it.mediaId !in existing }.sortedBy { it.title.lowercase() } },
+                            onAdd = { ids -> playlists.firstOrNull { it.name == name }?.let { addAllToPlaylist(it, ids) }; addSongsFor = null },
+                            onDismiss = { addSongsFor = null }
+                        )
+                    }
                     if (newPlaylistOpen) NewPlaylistDialog(
-                        onCreate = { createPlaylist(it, newPlaylistTrack); newPlaylistOpen = false; newPlaylistTrack = null },
-                        onDismiss = { newPlaylistOpen = false; newPlaylistTrack = null }
+                        onCreate = { createPlaylist(it, newPlaylistTrack, newPlaylistBulk); newPlaylistOpen = false; newPlaylistTrack = null; newPlaylistBulk = emptyList() },
+                        onDismiss = { newPlaylistOpen = false; newPlaylistTrack = null; newPlaylistBulk = emptyList() }
                     )
                     deleteTarget?.let { name ->
                         AlertDialog(
@@ -578,22 +728,59 @@ class MainActivity : ComponentActivity() {
         return runCatching { future.get() }.getOrNull()
     }
 
+    private fun mediaItems(all: List<TrackEntity>): List<MediaItem> = all.map { row ->
+        MediaItem.Builder()
+            .setMediaId(row.mediaId.toString())
+            .setUri(row.contentUri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(row.title)
+                    .setArtist(row.artist)
+                    .setAlbumTitle(row.album)
+                    .setArtworkUri(albumArtworkUri(row.albumId))
+                    .build()
+            ).build()
+    }
+
+    // "Play next" inserts after the current song, "Add to queue" appends at the end.
+    private fun enqueue(list: List<TrackEntity>, next: Boolean) {
+        if (list.isEmpty()) return
+        val c = controller()
+        if (c == null) { Toast.makeText(this, "Player is not ready yet", Toast.LENGTH_SHORT).show(); return }
+        val items = mediaItems(list)
+        runCatching {
+            if (c.mediaItemCount == 0) {
+                c.setMediaItems(items); c.prepare(); c.play()
+            } else if (next) {
+                c.addMediaItems(c.currentMediaItemIndex + 1, items)
+            } else {
+                c.addMediaItems(items)
+            }
+        }
+        Toast.makeText(this, if (next) "Playing next: ${list.size} songs" else "Added ${list.size} songs to queue", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun pinPlaylistShortcut(name: String) {
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(this)) {
+            Toast.makeText(this, "Your launcher doesn't support home-screen shortcuts", Toast.LENGTH_LONG).show()
+            return
+        }
+        val open = Intent(this, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .putExtra(EXTRA_PLAYLIST, name)
+        val info = ShortcutInfoCompat.Builder(this, "playlist_" + name.hashCode())
+            .setShortLabel(name.take(20))
+            .setLongLabel(name)
+            .setIcon(IconCompat.createWithResource(this, applicationInfo.icon))
+            .setIntent(open)
+            .build()
+        ShortcutManagerCompat.requestPinShortcut(this, info, null)
+    }
+
     private fun play(all: List<TrackEntity>, selected: TrackEntity) {
         val index = all.indexOfFirst { it.mediaId == selected.mediaId }
         if (index < 0) return
-        val items = all.map { row ->
-            MediaItem.Builder()
-                .setMediaId(row.mediaId.toString())
-                .setUri(row.contentUri)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(row.title)
-                        .setArtist(row.artist)
-                        .setAlbumTitle(row.album)
-                        .setArtworkUri(albumArtworkUri(row.albumId))
-                        .build()
-                ).build()
-        }
+        val items = mediaItems(all)
         val future = controllerFuture ?: return
         val startPlayback = Runnable {
             runCatching {
@@ -607,6 +794,8 @@ class MainActivity : ComponentActivity() {
         if (future.isDone) startPlayback.run()
         else future.addListener(startPlayback, ContextCompat.getMainExecutor(this))
     }
+
+    companion object { const val EXTRA_PLAYLIST = "dev.novyra.music.PLAYLIST" }
 
     override fun onDestroy() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -952,6 +1141,7 @@ private fun NowPlayingScreen(
     track: TrackEntity?, playing: Boolean, artworkUri: Uri?,
     positionMs: Long, durationMs: Long, repeatMode: Int, shuffleOn: Boolean,
     favorite: Boolean, onFavorite: () -> Unit,
+    speed: Float, onSpeed: () -> Unit, onQueue: () -> Unit,
     onSeek: (Long) -> Unit, onRepeat: () -> Unit, onShuffle: () -> Unit,
     onBack: () -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit
 ) {
@@ -1000,7 +1190,19 @@ private fun NowPlayingScreen(
             Spacer(Modifier.weight(1f))
             Text(formatDuration(total), style = MaterialTheme.typography.labelMedium, color = idle)
         }
-        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onSpeed) {
+                Icon(Icons.Default.Speed, null, Modifier.size(18.dp), tint = if (speed != 1f) active else idle)
+                Spacer(Modifier.width(6.dp))
+                Text(java.util.Locale.US.let { String.format(it, "%.2fx", speed) }, color = if (speed != 1f) active else idle)
+            }
+            TextButton(onClick = onQueue) {
+                Icon(Icons.Default.QueueMusic, null, Modifier.size(18.dp), tint = idle)
+                Spacer(Modifier.width(6.dp))
+                Text("Queue", color = idle)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onRepeat) {
                 Icon(

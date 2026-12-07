@@ -12,7 +12,7 @@ android {
         applicationId = "dev.novyra.music"
         resValue("string", "app_package", "dev.novyra.music") // used by launcher shortcuts
         minSdk = 26; targetSdk = 35
-        versionCode = 15; versionName = "1.3.11"
+        versionCode = 17; versionName = "1.3.13"
         // Phones are ARM. Dropping x86 (emulator-only) native libraries makes the APK smaller.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
