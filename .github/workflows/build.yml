@@ -2,10 +2,10 @@ name: Build
 
 # Every push builds a signed APK. Pushes to main/master (and v* tags) also publish it to
 # the GitHub Release "v<versionName>", so the README download link always works.
-# Pull requests only build and test.
+# Pull requests only build and test. Pushes to any branch build an APK artifact.
 on:
   push:
-    branches: [main, master]
+    branches: ['**']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
