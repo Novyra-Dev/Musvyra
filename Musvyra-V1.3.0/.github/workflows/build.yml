@@ -140,6 +140,10 @@ jobs:
       # Publish: creates the release v<versionName> the first time, then replaces its APK on later builds.
       - name: Publish GitHub Release
         if: steps.key.outputs.has_key == 'true' && github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref_name == 'main' || github.ref_name == 'master')
+        # Release publishing can be blocked by GitHub App/token permissions even when
+        # the APK build and artifact upload succeeded. Keep the APK build successful;
+        # the uploaded artifact remains available and the release error stays visible.
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.apk.outputs.version }}
