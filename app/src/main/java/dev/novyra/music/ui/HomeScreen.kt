@@ -378,7 +378,9 @@ internal fun TrackOptionsDialog(
     onFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onRemoveFromPlaylist: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onEditInfo: () -> Unit = {},
+    onSetLyrics: () -> Unit = {}
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -389,6 +391,8 @@ internal fun TrackOptionsDialog(
                     Text(if (favorite) "Remove from favorites" else "Add to favorites")
                 }
                 TextButton(onClick = onAddToPlaylist) { Text("Add to playlist") }
+                TextButton(onClick = onEditInfo) { Text("Edit info") }
+                TextButton(onClick = onSetLyrics) { Text("Choose lyrics (.lrc)") }
                 if (inPlaylist != null) {
                     TextButton(onClick = { onRemoveFromPlaylist(); onDismiss() }) { Text("Remove from $inPlaylist") }
                 }

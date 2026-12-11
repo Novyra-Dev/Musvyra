@@ -35,6 +35,13 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.res.painterResource
+import dev.novyra.music.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import androidx.compose.foundation.background
@@ -70,6 +77,7 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -136,18 +144,62 @@ class MainActivity : ComponentActivity() {
             var sortBy by remember { mutableStateOf(prefs.getString("sort", "Title") ?: "Title") }
             var selectedFolders by remember { mutableStateOf(prefs.getStringSet("music_folders", emptySet())?.toList().orEmpty()) }
             var tracks by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
-            var query by remember { mutableStateOf("") }
-            var tab by remember { mutableStateOf("Home") }
+            var query by rememberSaveable { mutableStateOf("") }
+            var tab by rememberSaveable { mutableStateOf("Home") }
+            // Exact album / artist / folder filter; a tap on those cards must not be a fuzzy text search.
+            var scopeFilter by remember { mutableStateOf<Pair<String, String>?>(null) }
             var current by remember { mutableStateOf<TrackEntity?>(null) }
             var playing by remember { mutableStateOf(false) }
             var ready by remember { mutableStateOf(false) }
             var scanning by remember { mutableStateOf(false) }
-            var splash by remember { mutableStateOf(true) }
-            var settingsPage by remember { mutableStateOf(false) }
+            var splash by rememberSaveable { mutableStateOf(true) }
+            var settingsPage by rememberSaveable { mutableStateOf(false) }
             var positionMs by remember { mutableStateOf(0L) }
             var durationMs by remember { mutableStateOf(0L) }
             var repeatMode by remember { mutableStateOf(Player.REPEAT_MODE_OFF) }
             var shuffleOn by remember { mutableStateOf(false) }
+
+            // Info edits and lyric file links are stored inside the app only; audio files are never touched.
+            var overrides by remember { mutableStateOf(parseOverrides(prefs.getString("meta_overrides", null))) }
+            var lyricUris by remember { mutableStateOf(parseLyricUris(prefs.getString("lyrics_uris", null))) }
+            var lyrics by remember { mutableStateOf<List<LrcLine>>(emptyList()) }
+            var editFor by remember { mutableStateOf<TrackEntity?>(null) }
+            var lyricsPickFor by remember { mutableStateOf<Long?>(null) }
+            fun applyOverrides(list: List<TrackEntity>): List<TrackEntity> = list.map { applyOverride(it, overrides[it.mediaId]) }
+            // Updates the queue and the notification, so an edited song shows its new info right away.
+            fun refreshQueueItem(track: TrackEntity) {
+                val c = controller() ?: return
+                val id = track.mediaId.toString()
+                for (i in 0 until c.mediaItemCount) {
+                    if (c.getMediaItemAt(i).mediaId == id) c.replaceMediaItem(i, mediaItems(listOf(track)).first())
+                }
+            }
+            fun saveOverride(track: TrackEntity, value: TrackOverride?) {
+                overrides = if (value == null) overrides - track.mediaId else overrides + (track.mediaId to value)
+                prefs.edit().putString("meta_overrides", encodeOverrides(overrides)).apply()
+                current = current?.let { if (it.mediaId == track.mediaId) applyOverride(it, value) else it }
+                // Re-read the library so a reset brings back the original tags from the phone.
+                lifecycleScope.launch {
+                    refresh(selectedFolders) { raw ->
+                        tracks = applyOverrides(raw)
+                        raw.firstOrNull { it.mediaId == track.mediaId }?.let { refreshQueueItem(applyOverride(it, overrides[track.mediaId])) }
+                    }
+                }
+            }
+            val lyricsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                val id = lyricsPickFor
+                lyricsPickFor = null
+                if (uri != null && id != null) {
+                    runCatching { contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    lyricUris = lyricUris + (id to uri.toString())
+                    prefs.edit().putString("lyrics_uris", encodeLyricUris(lyricUris)).apply()
+                }
+            }
+            LaunchedEffect(current?.mediaId, lyricUris) {
+                val id = current?.mediaId
+                lyrics = if (id == null) emptyList()
+                else withContext(Dispatchers.IO) { readLyricsFile(applicationContext, lyricUris[id]) }
+            }
 
             // Favorites, recent / most played and playlists live in SharedPreferences.
             var favorites by remember { mutableStateOf(parseIds(prefs.getString("favorites", "")).toSet()) }
@@ -176,11 +228,14 @@ class MainActivity : ComponentActivity() {
             fun recordPlay(id: Long) {
                 recents = (listOf(id) + recents.filter { it != id }).take(100)
                 playCounts = playCounts + (id to ((playCounts[id] ?: 0) + 1))
-                prefs.edit().putString("recent", recents.joinToString(",")).putString("play_counts", countsToString(playCounts)).apply()
+                prefs.edit().putString("recent", recents.joinToString(",")).putString("play_counts", countsToString(playCounts)).putString("last_track", id.toString()).apply()
             }
             fun savePlaylists(updated: List<Playlist>) {
                 playlists = updated
-                prefs.edit().putString("playlists", playlistsToString(updated)).apply()
+                // Keep the previous version so a damaged or lost playlist file can still be recovered.
+                prefs.edit()
+                    .putString("playlists_backup", prefs.getString("playlists", null))
+                    .putString("playlists", playlistsToString(updated)).apply()
             }
             fun createPlaylist(wanted: String, firstTrack: TrackEntity?, extra: List<TrackEntity> = emptyList()) {
                 var finalName = wanted
@@ -218,7 +273,7 @@ class MainActivity : ComponentActivity() {
                 if (newTab == tab && newQuery == query && newSettings == settingsPage) return
                 backStack.add(Triple(tab, query, settingsPage))
                 if (backStack.size > 30) backStack.removeAt(0)
-                tab = newTab; query = newQuery; settingsPage = newSettings
+                tab = newTab; query = newQuery; settingsPage = newSettings; scopeFilter = null
             }
             fun goBack() {
                 if (backStack.isNotEmpty()) {
@@ -227,6 +282,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     tab = "Home"; query = ""; settingsPage = false
                 }
+                scopeFilter = null
             }
             fun renamePlaylist(old: String, wanted: String) {
                 if (wanted.equals(old, ignoreCase = true) && wanted == old) return
@@ -251,7 +307,7 @@ class MainActivity : ComponentActivity() {
                     val updatedFolders = (selectedFolders + uri.toString()).distinct()
                     selectedFolders = updatedFolders
                     prefs.edit().putStringSet("music_folders", updatedFolders.toSet()).apply()
-                    lifecycleScope.launch { scanning = true; refresh(updatedFolders) { tracks = it; ready = true }; scanning = false }
+                    lifecycleScope.launch { scanning = true; refresh(updatedFolders) { tracks = applyOverrides(it); ready = true }; scanning = false }
                 }
             }
 
@@ -267,14 +323,14 @@ class MainActivity : ComponentActivity() {
             var permissionGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(this@MainActivity, permission) == PackageManager.PERMISSION_GRANTED) }
             val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 permissionGranted = granted
-                if (granted) lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = it; ready = true }; scanning = false }
+                if (granted) lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = applyOverrides(it); ready = true }; scanning = false }
                 else ready = true
             }
 
             LaunchedEffect(Unit) {
                 if (permissionGranted) {
                     scanning = true
-                    refresh(selectedFolders) { tracks = it; ready = true }
+                    refresh(selectedFolders) { tracks = applyOverrides(it); ready = true }
                     scanning = false
                 } else request.launch(permission)
             }
@@ -289,7 +345,7 @@ class MainActivity : ComponentActivity() {
                             delay(900)
                             if (ContextCompat.checkSelfPermission(this@MainActivity, permission) == PackageManager.PERMISSION_GRANTED) {
                                 scanning = true
-                                refresh(selectedFolders) { tracks = it; ready = true }
+                                refresh(selectedFolders) { tracks = applyOverrides(it); ready = true }
                                 scanning = false
                             }
                         }
@@ -338,7 +394,7 @@ class MainActivity : ComponentActivity() {
                         syncQueue()
                         val mediaId = mediaItem?.mediaId?.toLongOrNull()
                         current = mediaId?.let { id -> latestTracks.firstOrNull { it.mediaId == id } }
-                        if (mediaId != null) recordPlay(mediaId)
+                        if (mediaId != null && reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) recordPlay(mediaId)
                     }
                 }
                 future?.addListener({
@@ -366,7 +422,7 @@ class MainActivity : ComponentActivity() {
 
             // Keeps the seek bar in step with playback while the Now Playing page is open.
             LaunchedEffect(tab, playing, current) {
-                while (tab == "Now Playing") {
+                while (tab == "Now Playing" || tab == "Lyrics") {
                     controller()?.let { c ->
                         positionMs = c.currentPosition.coerceAtLeast(0L)
                         durationMs = if (c.duration > 0L) c.duration else (current?.durationMs ?: 0L)
@@ -377,6 +433,13 @@ class MainActivity : ComponentActivity() {
             }
 
             val byId = remember(tracks) { tracks.associateBy { it.mediaId } }
+            LaunchedEffect(ready) {
+                if (ready && current == null) {
+                    prefs.getString("last_track", null)?.toLongOrNull()?.let { id ->
+                        current = tracks.firstOrNull { it.mediaId == id }
+                    }
+                }
+            }
             fun collectionTracks(key: String): List<TrackEntity> = when {
                 key == "Favorites" -> tracks.filter { it.mediaId in favorites }
                 key == "Recent" -> recents.mapNotNull { byId[it] }
@@ -417,7 +480,11 @@ class MainActivity : ComponentActivity() {
                                     animations = animations,
                                     onOpen = { navigate("Now Playing") },
                                     onPrevious = { controller()?.seekToPreviousMediaItem() },
-                                    onToggle = { controller()?.let { c -> if (c.isPlaying) c.pause() else c.play() } },
+                                    onToggle = {
+                                        val c = controller()
+                                        if (c != null && c.mediaItemCount > 0) { if (c.isPlaying) c.pause() else c.play() }
+                                        else play(latestTracks, track)
+                                    },
                                     onNext = { controller()?.seekToNextMediaItem() }
                                 ) }
                             }
@@ -436,7 +503,7 @@ class MainActivity : ComponentActivity() {
                                         val updatedFolders = selectedFolders - folder
                                         selectedFolders = updatedFolders
                                         prefs.edit().putStringSet("music_folders", updatedFolders.toSet()).apply()
-                                        lifecycleScope.launch { scanning = true; refresh(updatedFolders) { tracks = it; ready = true }; scanning = false }
+                                        lifecycleScope.launch { scanning = true; refresh(updatedFolders) { tracks = applyOverrides(it); ready = true }; scanning = false }
                                     },
                                     onBack = { goBack() }
                                 )
@@ -459,9 +526,18 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onShuffle = { controller()?.let { c -> c.shuffleModeEnabled = !c.shuffleModeEnabled } },
                                     onBack = { goBack() },
+                                    onLyrics = { navigate("Lyrics") },
                                     onPrevious = { controller()?.seekToPreviousMediaItem() },
                                     onToggle = { controller()?.let { c -> if (c.isPlaying) c.pause() else c.play() } },
                                     onNext = { controller()?.seekToNextMediaItem() }
+                                )
+                                tab == "Lyrics" -> LyricsScreen(
+                                    track = current,
+                                    lines = lyrics,
+                                    positionMs = positionMs,
+                                    onSeek = { ms -> positionMs = ms; controller()?.seekTo(ms) },
+                                    onAdd = { current?.let { lyricsPickFor = it.mediaId; lyricsPicker.launch(arrayOf("*/*")) } },
+                                    onBack = { goBack() }
                                 )
                                 tab == "Queue" -> QueueScreen(
                                     entries = queue,
@@ -482,7 +558,7 @@ class MainActivity : ComponentActivity() {
                                     Box(Modifier.padding(horizontal = 6.dp)) {
                                         Header(onSettings = { navigate(tab, newSettings = true) }, onRefresh = {
                                             if (!permissionGranted) request.launch(permission)
-                                            else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = it; ready = true }; scanning = false }
+                                            else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = applyOverrides(it); ready = true }; scanning = false }
                                         })
                                     }
                                     HomeScreen(
@@ -542,7 +618,7 @@ class MainActivity : ComponentActivity() {
                                     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
                                         Header(onSettings = { navigate(tab, newSettings = true) }, onRefresh = {
                                             if (!permissionGranted) request.launch(permission)
-                                            else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = it; ready = true }; scanning = false }
+                                            else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = applyOverrides(it); ready = true }; scanning = false }
                                         })
                                         LibraryDashboard(
                                             tracks = tracks,
@@ -555,7 +631,7 @@ class MainActivity : ComponentActivity() {
                                         Spacer(Modifier.height(10.dp))
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                             Column {
-                                                Text(if (tab == "Songs") "YOUR LIBRARY" else "EXPLORE $tab", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)
+                                                Text(scopeFilter?.second?.uppercase() ?: (if (tab == "Songs") "YOUR LIBRARY" else "EXPLORE $tab"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)
                                                 Text(if (tab == "Songs") "${tracks.size} tracks on this device" else "Browse your collection", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                             Spacer(Modifier.weight(1f))
@@ -564,8 +640,17 @@ class MainActivity : ComponentActivity() {
                                         }
                                         Spacer(Modifier.height(8.dp))
                                         val searchIndex = remember(tracks) { TrackSearchIndex(tracks) }
-                                        val filtered = remember(searchIndex, query, tab, sortBy) {
-                                            searchIndex.search(query, tab, sortBy)
+                                        val filtered = remember(searchIndex, query, tab, sortBy, scopeFilter) {
+                                            val base = searchIndex.search(query, tab, sortBy)
+                                            scopeFilter?.let { (kind, value) ->
+                                                base.filter {
+                                                    when (kind) {
+                                                        "Album" -> it.album == value
+                                                        "Artist" -> it.artist == value
+                                                        else -> it.folderPath == value
+                                                    }
+                                                }
+                                            } ?: base
                                         }
                                         AnimatedContent(
                                             targetState = tab,
@@ -583,7 +668,7 @@ class MainActivity : ComponentActivity() {
                                                     permissionGranted = permissionGranted,
                                                     onAction = {
                                                         if (!permissionGranted) request.launch(permission)
-                                                        else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = it; ready = true }; scanning = false }
+                                                        else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = applyOverrides(it); ready = true }; scanning = false }
                                                     }
                                                 )
                                                 else -> LazyColumn(
@@ -608,7 +693,12 @@ class MainActivity : ComponentActivity() {
                                                             onMore = if (screen == "Songs") ({ optionsFor = track }) else null,
                                                             onClick = {
                                                                 if (screen == "Albums" || screen == "Artists" || screen == "Folders") {
-                                                                    navigate("Songs", when (screen) { "Albums" -> track.album; "Artists" -> track.artist; else -> track.folderPath })
+                                                                    navigate("Songs", "")
+                                                                    scopeFilter = when (screen) {
+                                                                        "Albums" -> "Album" to track.album
+                                                                        "Artists" -> "Artist" to track.artist
+                                                                        else -> "Folder" to track.folderPath
+                                                                    }
                                                                 } else {
                                                                     // Keep the playback queue aligned with the visible result set
                                                                     // (search results, album, artist, or folder), not the whole library.
@@ -637,7 +727,9 @@ class MainActivity : ComponentActivity() {
                             onFavorite = { toggleFavorite(t.mediaId) },
                             onAddToPlaylist = { optionsFor = null; pickerFor = t },
                             onRemoveFromPlaylist = { plName?.let { removeFromPlaylist(it, t.mediaId) } },
-                            onDismiss = { optionsFor = null }
+                            onDismiss = { optionsFor = null },
+                            onEditInfo = { editFor = t; optionsFor = null },
+                            onSetLyrics = { lyricsPickFor = t.mediaId; optionsFor = null; lyricsPicker.launch(arrayOf("*/*")) }
                         )
                     }
                     pickerFor?.let { t ->
@@ -647,6 +739,15 @@ class MainActivity : ComponentActivity() {
                             onPick = { addToPlaylist(it, t.mediaId); pickerFor = null },
                             onNew = { newPlaylistTrack = t; pickerFor = null; newPlaylistOpen = true },
                             onDismiss = { pickerFor = null }
+                        )
+                    }
+                    editFor?.let { t ->
+                        MetadataEditDialog(
+                            track = t,
+                            saved = overrides[t.mediaId],
+                            onSave = { saveOverride(t, it); editFor = null },
+                            onReset = { saveOverride(t, null); editFor = null },
+                            onDismiss = { editFor = null }
                         )
                     }
                     if (speedDialog) SpeedDialog(
@@ -780,19 +881,20 @@ class MainActivity : ComponentActivity() {
     private fun play(all: List<TrackEntity>, selected: TrackEntity) {
         val index = all.indexOfFirst { it.mediaId == selected.mediaId }
         if (index < 0) return
-        val items = mediaItems(all)
         val future = controllerFuture ?: return
-        val startPlayback = Runnable {
+        // Building thousands of MediaItems and waiting for the controller are slow, so they run off the main thread.
+        lifecycleScope.launch {
+            val (items, controller) = withContext(Dispatchers.Default) {
+                mediaItems(all) to runCatching { future.get() }.getOrNull()
+            }
             runCatching {
-                future.get().apply {
+                controller?.apply {
                     setMediaItems(items, index, 0)
                     prepare()
                     play()
                 }
             }
         }
-        if (future.isDone) startPlayback.run()
-        else future.addListener(startPlayback, ContextCompat.getMainExecutor(this))
     }
 
     companion object { const val EXTRA_PLAYLIST = "dev.novyra.music.PLAYLIST" }
@@ -909,17 +1011,20 @@ internal fun TrackCard(
         listOf(Color(0xFF4D8A82), Color(0xFF1E3C3A))
     )
     val colors = palettes[Math.floorMod(mediaId, palettes.size.toLong()).toInt()]
+    val pressSource = remember { MutableInteractionSource() }
+    val pressed by pressSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(if (pressed) .97f else 1f, tween(120), label = "card-press")
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 9.dp),
+            Modifier.fillMaxWidth().scale(pressScale).clickable(interactionSource = pressSource, indication = LocalIndication.current, onClick = onClick).padding(horizontal = 2.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(54.dp).clip(RoundedCornerShape(11.dp)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
+            key(mediaId) { Box(Modifier.size(54.dp).clip(RoundedCornerShape(11.dp)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
                 if (artworkUri != null) AsyncImage(
                     model = artworkUri, contentDescription = "Album artwork",
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
                 ) else Icon(Icons.Default.MusicNote, null, tint = Color.White, modifier = Modifier.size(25.dp))
-            }
+            } }
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title.ifBlank { "Unknown title" }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -963,7 +1068,9 @@ private fun MiniPlayer(
             ) {
                 Box(Modifier.size(43.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(Color(0xFF9272DF), Color(0xFF382456)))), contentAlignment = Alignment.Center) {
                     val artwork = albumArtworkUri(track.albumId)
-                    if (artwork != null) AsyncImage(model = artwork, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    key(track.mediaId) {
+                        if (artwork != null) AsyncImage(model = artwork, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
                     else Icon(Icons.Default.GraphicEq, null, tint = Color.White)
                 }
                 Spacer(Modifier.width(10.dp))
@@ -1143,7 +1250,8 @@ private fun NowPlayingScreen(
     favorite: Boolean, onFavorite: () -> Unit,
     speed: Float, onSpeed: () -> Unit, onQueue: () -> Unit,
     onSeek: (Long) -> Unit, onRepeat: () -> Unit, onShuffle: () -> Unit,
-    onBack: () -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit
+    onBack: () -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit,
+    onLyrics: () -> Unit = {}
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val total = durationMs.coerceAtLeast(track?.durationMs ?: 0L).coerceAtLeast(1L)
@@ -1158,6 +1266,7 @@ private fun NowPlayingScreen(
                 Text(track?.title ?: "Nothing playing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track?.artist ?: "Choose a track from your library", style = MaterialTheme.typography.bodySmall, color = idle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            IconButton(onClick = onLyrics, enabled = track != null) { Icon(Icons.Default.MusicNote, "Lyrics", tint = idle) }
             IconButton(onClick = onFavorite, enabled = track != null) {
                 Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (favorite) active else idle)
             }
@@ -1168,7 +1277,7 @@ private fun NowPlayingScreen(
                 .background(Brush.linearGradient(listOf(Color(0xFFB59AFF), Color(0xFF6344B0), Color(0xFF21172F)))),
             contentAlignment = Alignment.Center
         ) {
-            if (artworkUri != null) AsyncImage(model = artworkUri, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            key(track?.mediaId) { if (artworkUri != null) AsyncImage(model = artworkUri, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             else Icon(Icons.Default.GraphicEq, null, tint = Color.White.copy(alpha = .94f), modifier = Modifier.size(118.dp))
         }
         track?.composer?.takeIf { it.isNotBlank() }?.let {
@@ -1233,9 +1342,12 @@ private fun MusvyraSplash(onFinished: () -> Unit) {
     if (alpha > .01f) {
         Box(Modifier.fillMaxSize().background(Ink).alpha(alpha), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.scale(scale)) {
-                Box(Modifier.size(116.dp).clip(RoundedCornerShape(34.dp)).background(Brush.linearGradient(listOf(Color(0xFFC8B4FF), Color(0xFF5636B5)))), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(66.dp))
-                }
+                // Same drawable and background color as the launcher icon, so the two look identical.
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = null,
+                    modifier = Modifier.size(116.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFF171326))
+                )
                 Spacer(Modifier.height(22.dp))
                 Text("MUSVYRA", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = Color.White, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)
                 Spacer(Modifier.height(7.dp))
