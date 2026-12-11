@@ -1070,8 +1070,8 @@ private fun MiniPlayer(
                     val artwork = albumArtworkUri(track.albumId)
                     key(track.mediaId) {
                         if (artwork != null) AsyncImage(model = artwork, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Icon(Icons.Default.GraphicEq, null, tint = Color.White)
                     }
-                    else Icon(Icons.Default.GraphicEq, null, tint = Color.White)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -1277,8 +1277,10 @@ private fun NowPlayingScreen(
                 .background(Brush.linearGradient(listOf(Color(0xFFB59AFF), Color(0xFF6344B0), Color(0xFF21172F)))),
             contentAlignment = Alignment.Center
         ) {
-            key(track?.mediaId) { if (artworkUri != null) AsyncImage(model = artworkUri, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-            else Icon(Icons.Default.GraphicEq, null, tint = Color.White.copy(alpha = .94f), modifier = Modifier.size(118.dp))
+            key(track?.mediaId) {
+                if (artworkUri != null) AsyncImage(model = artworkUri, contentDescription = "Album artwork", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Icon(Icons.Default.GraphicEq, null, tint = Color.White.copy(alpha = .94f), modifier = Modifier.size(118.dp))
+            }
         }
         track?.composer?.takeIf { it.isNotBlank() }?.let {
             Spacer(Modifier.height(10.dp))
