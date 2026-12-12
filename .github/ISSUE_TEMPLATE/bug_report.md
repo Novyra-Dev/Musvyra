@@ -9,6 +9,6 @@ labels: bug
 
 **Expected behavior**
 
-**Device / Android version / Stash version**
+**Device / Android version / Musvyra version**
 
 Please do not paste real secrets or backups.

@@ -1,35 +1,94 @@
 # Changelog
 
-## 0.6.0
-- Fix: copying two secrets within 45 seconds no longer clears the second one early. The clear timer always runs 45 seconds after the last copy.
-- Clipboard tile in Quick Settings now shows as active when the clipboard has something to save.
-- Settings are centred and limited to 640 dp wide, so they read well on tablets.
-- Confirmation before deleting or archiving: swiping on Home asks first, and Delete in Archive and Delete forever in Trash ask first.
-- Errors in background cleanup (trash, images, secret scrub) are now logged instead of silently ignored.
-- Faster scrolling: code and search highlights are no longer recalculated on every redraw; the thumbnail cache follows the phone's memory size.
-- Faster lists: new database index for the main list (database version 9, migrates automatically, no data changes).
-- Fix: the clipboard button waits for the saved setting before it decides between one tap and review, so the first use after a restart follows the chosen mode.
-- New setting: Settings > Capture > Clipboard button. "One tap" (default) pastes and saves straight away, as before. "Review first" opens the capture sheet with the clipboard text filled in, so you can edit it before saving.
+## 1.3.13 - Queue, reorder and speed
+- New Queue screen (button on Now Playing): see what plays next, tap a song to jump to it, remove songs, drag the handle to reorder, and Clear upcoming.
+- Playlists: drag the handle on a song to change its position. Handles show when the sort is Custom order and there is no search.
+- Playback speed from 0.5x to 2x on Now Playing, with a switch to make the pitch follow the speed (nightcore style). The choice is remembered.
 
-## 0.5.0 - 2026-12-09
-Note: the app ID is now `dev.stash.app`. Installs under the old ID are a separate app: export an encrypted backup first, then install this version and import it.
-Versions 0.4.2 to 0.4.4 were not documented here.
+## 1.3.12 - Playlist menu
+- Playlist screens now have the + (add songs), search and ⋮ buttons. The menu has Select, Shuffle all, Play next, Sort by, Rename, Add to queue, Add to playlist, Add to home screen and Delete list.
+- Select mode lets you play next, queue, copy to another playlist or remove several songs at once.
+- Add to home screen pins a shortcut that opens the playlist directly.
+- Build: the CI now has the same English-only check as Shelf, and the repository has DEVELOPERS.md and a Download section in the README.
 
-- This version uses one fixed signing key for every build, kept in GitHub secrets. Each new APK installs over the previous one as an update. CI publishes the release APK to GitHub Releases. Fix: Hilt compiler artifact name.
-- Fix: the release APK built without a signing key was unsigned and failed to install ("App not installed as package appears to be invalid"). It is now always signed (fixed key if set, otherwise the debug key).
-- Opening animation; Settings > Storage > "Move to SD card" (opens Android app info; works only where the phone supports it); "from Novyra" at the bottom of Settings; smaller APK (ARM only).
-- Trash: deleting an item moves it to the trash (Settings > Trash). Restore it, delete it for good, or empty the trash; items are removed automatically after 30 days. Items in the trash are not included in backups. Database schema v8.
-- Builds can be signed with a fixed key kept in GitHub secrets, so a new APK installs over the old one; CI also publishes the optimized release APK.
-- Renamed the app to Stash (applicationId `dev.stash.app`). New license text (MIT + name condition), PRIVACY.md and Play data-safety answers.
-- Removed the unfinished local-AI (LLM) feature entirely. Database schema v7 drops its tables; leftover model files and settings are deleted on first launch.
-- Share: saves text + title + link together, supports several images at once (and text with images, which used to drop the text), site-name tag for embedded links, "Paste copied post text" button.
-- Quick capture: Quick Settings tile and launcher shortcut; "Save clipboard" tile and shortcut.
-- Home: chat-style input bar at the bottom replaces the "+" button.
-- Home: tidier search bar and filters; Settings regrouped.
-- Fix: missing `Intent` import in `MainActivity`.
+## 1.3.11 — Home screen
+- New home screen with cards: Library, Folder, Favorite, Recent Play, Most Play, and your Playlists (create with +).
+- Tap ⋮ on a song to add it to favorites or a playlist; a heart on the Now Playing page also toggles favorite.
+- Back from the home screen exits; back from anywhere else returns to the previous page.
 
-## 0.4.1
-- Reminders, encrypted backup, secret items, OCR, boards, Markdown export, detail screen, archive, themes.
-- Database schema v6.
+## 1.3.10 — Now Playing controls
+- Now Playing page now has a seek bar (drag to jump) with elapsed and total time, repeat (off / all / one) and shuffle buttons, and the title and artist at the top.
 
-Earlier versions were internal.
+## 1.3.9 — Media card
+- Shows the standard media card in the notification shade and lock screen (previous, play/pause, next, seek bar). Tapping it opens the app. Asks for notification permission on Android 13+ the first time you play a song.
+
+## 1.3.8 — Back navigation
+- The system back gesture/button now returns to the previous page instead of closing the app. It exits only from the main Songs screen.
+
+# Musvyra 1.3.4
+
+- Reduced home-screen density: compact horizontal library filters, tighter header/search spacing, and smaller track rows.
+- Made selected-folder filtering fail-safe: when Android OEM SAF document IDs do not match MediaStore paths, the full indexed library remains visible rather than returning an empty screen.
+- Preserved the existing library, search, artwork, settings, and Novyra sections.
+
+# Changelog
+
+## 1.3.6 — Playback queue correctness
+- Playback now queues the currently visible list, so searches and album/artist/folder views do not unexpectedly continue through unrelated library tracks.
+
+## 1.3.2
+- Precompute normalized search fields once per library refresh instead of rebuilding them on each keystroke.
+- Improve relevance ranking and make album grouping distinguish albums by artist.
+- Show a dedicated no-results state instead of the empty-library prompt when a search has no matches.
+- Filter selected music folders using MediaStore relative paths and complete path-segment matching.
+- Preserve the existing screens, settings, From Novyra section, playback, and artwork support.
+
+
+## 1.3.1
+- Improved token-based, accent-insensitive library search with relevance ranking.
+- Added selectable music folders using Android Storage Access Framework persisted permissions.
+- Added album artwork in track rows and playback metadata.
+- Added “From Novyra” section in Settings.
+
+1.3.0
+- Refined the visual design across library, settings, mini-player, now-playing screen and splash screen.
+- Prevented transient MediaStore query failures from clearing the cached music library.
+- Serialized overlapping library scans.
+- Matched playback transitions to stable media IDs instead of queue indices.
+- Added MediaStore date-added metadata and Room migration for accurate Recently added sorting.
+- Improved duration formatting and added production formatter tests.
+- Added a clear audio-permission request state when access is denied.
+- Excluded video media from the audio library even when the container extension is shared.
+- Configured audio focus and pause-on-headphone-disconnect behavior in the playback engine.
+- Removed unused Stash-era libraries to reduce build and dependency overhead.
+- Updated Android Gradle Plugin to 8.6.1 for API 35.
+
+
+## 1.2.0
+- Expanded discovery from the filtered Audio.Media music collection to MediaStore.Files, including downloaded audio not flagged as `IS_MUSIC`.
+- Added extension-based discovery fallback for common audio containers and codecs.
+- Added debounced MediaStore change observation to refresh the library automatically after new shared-storage downloads are indexed.
+- Kept private app-specific download directories outside the scan, respecting Android scoped-storage protections.
+
+## 1.1.0
+- Renamed the app to Musvyra and added a custom adaptive launcher icon.
+- Added animated opening splash and screen transitions.
+- Added persistent appearance, animation, composer and sorting settings.
+- Improved library refresh to sync changed tracks without clearing the whole database first.
+- Refined library and mini-player interface.
+
+## 1.0.0
+- Initial local music library and Media3 playback implementation.
+
+## 1.3.3 - Media discovery and contrast fixes
+- Read tracks from Android's dedicated `MediaStore.Audio.Media` collection instead of the generic Files collection.
+- Keep an existing cached library when MediaStore temporarily returns an empty result.
+- Improve selected-folder path matching for SAF tree URIs and Android 8/9 absolute paths.
+- Set an explicit Compose Scaffold content color so text and icons remain visible on dark backgrounds.
+- Define explicit foreground colors for the light color scheme as well.
+
+## 1.3.5 — Library visual refresh
+- Refined the app's dark palette and top-level brand header.
+- Reworked library entries into a cleaner, compact artwork-and-metadata list with subtle separators.
+- Reduced excess spacing between tracks to make long libraries easier to scan.
+- Kept the existing playback, scanning, search, folder, and settings flows intact.

@@ -6,13 +6,13 @@ plugins {
     id("com.google.dagger.hilt.android")
 }
 android {
-    namespace = "dev.stash.app"
+    namespace = "dev.novyra.music"
     compileSdk = 35
     defaultConfig {
-        applicationId = "dev.stash.app"
-        resValue("string", "app_package", "dev.stash.app") // used by launcher shortcuts
+        applicationId = "dev.novyra.music"
+        resValue("string", "app_package", "dev.novyra.music") // used by launcher shortcuts
         minSdk = 26; targetSdk = 35
-        versionCode = 16; versionName = "0.6.0"
+        versionCode = 17; versionName = "1.3.13"
         // Phones are ARM. Dropping x86 (emulator-only) native libraries makes the APK smaller.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -54,22 +54,17 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.room:room-runtime:$room")
     implementation("androidx.room:room-ktx:$room")
     ksp("androidx.room:room-compiler:$room")
     implementation("com.google.dagger:hilt-android:2.52")
     ksp("com.google.dagger:hilt-android-compiler:2.52")
-    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
-    // On-device OCR (bundled Latin model, works fully offline)
-    implementation("com.google.mlkit:text-recognition:16.0.1")
-    implementation("androidx.exifinterface:exifinterface:1.3.7")
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
-    implementation("androidx.biometric:biometric:1.1.0")
-    implementation("androidx.fragment:fragment-ktx:1.8.3")
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-session:1.4.1")
+    implementation("io.coil-kt:coil-compose:2.7.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.room:room-testing:$room")
-    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
 }

@@ -1,18 +1,1 @@
-<resources>
-    <string name="app_name">Stash</string>
-    <string name="share_label">Save to Stash</string>
-    <string name="quick_capture_label">Quick capture</string>
-    <string name="quick_capture_title">Quick capture</string>
-    <string name="quick_capture_hint">Type or paste anything</string>
-    <string name="quick_capture_paste">Paste</string>
-    <string name="quick_capture_secret">Secret</string>
-    <string name="quick_capture_save">Save</string>
-    <string name="quick_capture_saved">Saved to Stash</string>
-    <string name="quick_capture_failed">Couldn\'t save that</string>
-    <string name="shortcut_new_short">New item</string>
-    <string name="shortcut_new_long">New item in Stash</string>
-    <string name="clipboard_label">Save clipboard</string>
-    <string name="clipboard_empty">Clipboard is empty</string>
-    <string name="shortcut_clip_short">Save clipboard</string>
-    <string name="shortcut_clip_long">Save clipboard to Stash</string>
-</resources>
+<resources><string name="app_name">Musvyra</string></resources>
