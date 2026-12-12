@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_item"
+        android:enabled="true"
+        android:icon="@drawable/ic_tile"
+        android:shortcutShortLabel="@string/shortcut_new_short"
+        android:shortcutLongLabel="@string/shortcut_new_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="@string/app_package"
+            android:targetClass="dev.stash.app.ui.quick.QuickCaptureActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="save_clipboard"
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_clipboard"
+        android:shortcutShortLabel="@string/shortcut_clip_short"
+        android:shortcutLongLabel="@string/shortcut_clip_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="@string/app_package"
+            android:targetClass="dev.stash.app.ui.quick.SaveClipboardActivity" />
+    </shortcut>
+</shortcuts>

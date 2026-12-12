@@ -1,0 +1,12 @@
+Stash is an offline capture vault for programmers and creators. Share text, links and images to it from any app, then find them again with instant search.
+
+Your data stays with you: no account, no analytics, no ads, and no internet permission at all.
+
+• Share from WhatsApp, Facebook, a browser or any app. Text, title and link are saved together; several images at once.
+• Type or paste in the box at the bottom, or use the Quick Settings tiles and shortcuts to save in one tap.
+• Instant full-text search, tags added automatically, boards, pinned items.
+• Code gets syntax highlighting. Screenshots are read on the device (OCR) so their text is searchable.
+• Secrets (API keys, passwords) are encrypted and open only with your fingerprint or screen lock.
+• Reminders, Markdown export, and password-encrypted backups.
+
+Open source.

@@ -1,9 +1,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#D7C8FF" android:pathData="M20,46 C20,43.8 21.8,42 24,42 C26.2,42 28,43.8 28,46 L28,62 C28,64.2 26.2,66 24,66 C21.8,66 20,64.2 20,62 Z" />
-    <path android:fillColor="#D7C8FF" android:pathData="M36,32 C36,29.8 37.8,28 40,28 C42.2,28 44,29.8 44,32 L44,76 C44,78.2 42.2,80 40,80 C37.8,80 36,78.2 36,76 Z" />
-    <path android:fillColor="#D7C8FF" android:pathData="M52,20 C52,17.8 53.8,16 56,16 C58.2,16 60,17.8 60,20 L60,88 C60,90.2 58.2,92 56,92 C53.8,92 52,90.2 52,88 Z" />
-    <path android:fillColor="#D7C8FF" android:pathData="M68,34 C68,31.8 69.8,30 72,30 C74.2,30 76,31.8 76,34 L76,74 C76,76.2 74.2,78 72,78 C69.8,78 68,76.2 68,74 Z" />
-    <path android:fillColor="#D7C8FF" android:pathData="M84,46 C84,43.8 85.8,42 88,42 C90.2,42 92,43.8 92,46 L92,62 C92,64.2 90.2,66 88,66 C85.8,66 84,64.2 84,62 Z" />
+    <!-- A stack of cards (the "stash") with a terminal prompt cut out of the front card.
+         The prompt is a hole, so the same drawable works as the monochrome (themed) icon. -->
+    <path android:fillColor="#7FD9A0" android:fillAlpha="0.30"
+        android:pathData="M45,31 h18 a2,2 0 0 1 2,2 v1 h-22 v-1 a2,2 0 0 1 2,-2 z"/>
+    <path android:fillColor="#7FD9A0" android:fillAlpha="0.55"
+        android:pathData="M39,36 h30 a2,2 0 0 1 2,2 v2 h-34 v-2 a2,2 0 0 1 2,-2 z"/>
+    <path android:fillColor="#7FD9A0" android:fillType="evenOdd"
+        android:pathData="M38,42 h32 a6,6 0 0 1 6,6 v24 a6,6 0 0 1 -6,6 h-32 a6,6 0 0 1 -6,-6 v-24 a6,6 0 0 1 6,-6 z
+                          M45.2,52.4 L55.33,60 L45.2,67.6 L42.8,64.4 L48.67,60 L42.8,55.6 z
+                          M56,65.5 h10 v3.5 h-10 z"/>
 </vector>
