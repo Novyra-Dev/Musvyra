@@ -1,5 +1,6 @@
 package dev.novyra.music.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.clickable
@@ -150,12 +151,16 @@ internal fun LyricsScreen(
         } else {
             LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 160.dp)) {
                 itemsIndexed(lines) { index, line ->
+                    val zoom by androidx.compose.animation.core.animateFloatAsState(
+                        if (index == active && LocalMotion.current) 1.12f else 1f, label = "lyric"
+                    )
                     Text(
                         line.text.ifBlank { "♪" },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (index == active) FontWeight.Bold else FontWeight.Normal,
                         color = if (index == active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().clickable { onSeek(line.timeMs) }.padding(vertical = 10.dp)
+                        modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = zoom; scaleY = zoom; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) }
+                            .clickable { onSeek(line.timeMs) }.padding(vertical = 10.dp).padding(end = 32.dp)
                     )
                 }
             }

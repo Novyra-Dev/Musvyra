@@ -47,7 +47,7 @@ class MusicScanner @Inject constructor(
             context.contentResolver.query(
                 collection,
                 projection,
-                null,
+                LIBRARY_SELECTION,
                 null,
                 "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
             )
@@ -135,5 +135,17 @@ class MusicScanner @Inject constructor(
 
     private companion object {
         const val TAG = "MusvyraScanner"
+
+        // System sounds (ringtones, notification tones, alarms) are audio files too, but they do not
+        // belong in a music library. Files that are still being written (IS_PENDING) are skipped as well.
+        // A column can be NULL on older devices, so a missing flag counts as "not set".
+        private fun notFlagged(column: String) = "($column = 0 OR $column IS NULL)"
+
+        val LIBRARY_SELECTION: String = buildList {
+            add(notFlagged(MediaStore.Audio.AudioColumns.IS_RINGTONE))
+            add(notFlagged(MediaStore.Audio.AudioColumns.IS_NOTIFICATION))
+            add(notFlagged(MediaStore.Audio.AudioColumns.IS_ALARM))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(notFlagged(MediaStore.MediaColumns.IS_PENDING))
+        }.joinToString(" AND ")
     }
 }

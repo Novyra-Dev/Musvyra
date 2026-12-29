@@ -188,7 +188,7 @@ internal fun QueueScreen(
                         else -> Color.Transparent
                     }
                     Row(
-                        Modifier.fillMaxWidth().reorderRow(ctrl, entry.uid).background(rowColor),
+                        Modifier.fillMaxWidth().reorderRow(ctrl, entry.uid).background(rowColor, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(

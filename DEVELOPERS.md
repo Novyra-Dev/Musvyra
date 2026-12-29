@@ -15,12 +15,16 @@ If this policy ever changes, update this file, the CI check in `.github/workflow
 
 ## Project layout
 
-- `ui/MainActivity.kt`: state (settings, favorites, recent, play counts, playlists), navigation with the back stack, playback calls (`play`, `enqueue`), the home-screen shortcut for playlists and the Settings, Now Playing and splash screens.
+- `ui/MainActivity.kt`: state (settings, favorites, recent, play counts, playlists, sleep timer), navigation with the back stack, playback calls (`play`, `enqueue`) and the home-screen shortcut for playlists.
+- `ui/LibraryComponents.kt`: header, library tiles, search box, song rows (`TrackCard`), mini player and the empty / no-result states.
+- `ui/SettingsScreen.kt`, `ui/NowPlayingScreen.kt`, `ui/Splash.kt`, `ui/Theme.kt`: the Settings page, the Now Playing page, the splash and the shared colors.
+- `ui/SleepTimerDialog.kt`: the choices for the sleep timer.
 - `ui/HomeScreen.kt`: home tiles, `CollectionScreen` (Favorites, Recent, Most played and one playlist, with the ⋮ menu `PlaylistMenuActions`) and the playlist dialogs.
 - `ui/PlayerExtras.kt`: `ReorderController` (drag to reorder, shared by the queue and playlists), `QueueScreen` and `SpeedDialog`.
 - `ui/DurationFormatter.kt`: duration text. Covered by unit tests.
 - `data/`: `MusicScanner` (MediaStore), Room database (`TrackEntity`, `TrackDao`, `MusicDatabase`) and `TrackSearchIndex`.
-- `player/PlaybackService.kt`: Media3 `MediaSessionService`.
+- `player/PlaybackService.kt`: Media3 `MediaSessionService`; it also runs the sleep timer.
+- `player/SleepTimer.kt`: the fade and tick helpers and `SleepTimerState`, the in-memory timer state.
 - `di/MusicModule.kt`: Hilt module.
 
 ## Playlists
@@ -35,6 +39,12 @@ If this policy ever changes, update this file, the CI check in `.github/workflow
 - The queue is read from the Media3 controller (`syncQueue` in `MainActivity.kt`) on every timeline or item change. Each entry gets a key made of the media id and its occurrence number, because the same song can be in the queue twice.
 - Reordering changes only a local copy while dragging. When the finger lifts, one `moveMediaItem(from, to)` (queue) or `reorderPlaylist` (playlist) is called.
 - Speed uses `PlaybackParameters(speed, pitch)`. It is saved in SharedPreferences (`speed`, `pitch_linked`) and applied again when the controller connects.
+
+## Sleep timer
+
+- The activity sends the custom session command `dev.novyra.music.SLEEP_TIMER` with `minutes` (more than 0 = timed, -1 = end of this song, 0 = off). `PlaybackService` accepts it in `onConnect` and handles it in `onCustomCommand`.
+- A timed timer checks itself with a `Handler`, fades the volume over the last 8 seconds, then pauses and restores the volume. "End of this song" uses `setPauseAtEndOfMediaItems(true)` and turns itself off when the song ends.
+- The state is only in memory (`SleepTimerState`). If the app process dies, the timer is gone, and so is the service that ran it. The Now Playing page reads the state once a second while it is open.
 
 ## Build
 

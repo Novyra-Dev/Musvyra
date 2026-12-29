@@ -10,6 +10,7 @@ An offline music player for Android. It plays the audio files already on your ph
 - Background playback with the standard media card in the notification shade and on the lock screen.
 - Now Playing page with seek bar, repeat, shuffle, favorite and playback speed (0.5x to 2x, with an optional nightcore-style pitch change).
 - Queue screen: jump to a song, remove songs, drag to reorder, clear upcoming songs.
+- Sleep timer (15 to 60 minutes, or end of the current song) with a short fade-out.
 - Title, artist, album and composer shown when the file has those tags.
 - Light and dark theme, motion effects switch and default sorting in Settings.
 

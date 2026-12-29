@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.9.0 - Home actions
+- Play all and Shuffle buttons on Home; matching style for Settings cards and Queue rows.
+
+## 1.8.0 - Remembers where you were
+- The queue, current song, position, shuffle and repeat are restored when the app is opened again.
+
+## 1.7.1 - Fixes
+- Rows no longer fade again while scrolling.
+- Light covers no longer hide text in dark mode.
+- Seek bar works in right-to-left layouts.
+
+## 1.7.0 - Polish
+- Greeting header, highlighted current song with animated bars, cleaner rows, pill search and category chips.
+
+## 1.6.0 - Motion
+- Animated screens, lists, buttons, mini player, player and lyrics. All follow the motion effects switch.
+
+## 1.5.0 - New look
+- Background tinted from the current album cover.
+- Home shows songs, large playlist cards and browse cards.
+- Floating bar with Home, mini player and Search.
+- Redesigned player with dotted seek bar, artist and album chips and Player / Lyrics / Up next tabs.
+## 1.4.0 - Sleep timer and cleanup
+- Sleep timer on Now Playing: 15, 30, 45 or 60 minutes, or at the end of the current song. The music fades out over a few seconds, then pauses. The timer runs inside the playback service, so it keeps working with the screen off.
+- Ringtones, notification sounds, alarms and files that are still being written no longer appear in the music library.
+- Settings now shows the real app version (it was stuck on 1.3.6).
+- Playback keeps the CPU awake while a song plays with the screen off (adds the normal WAKE_LOCK permission), and the player is told it plays music.
+- Code: MainActivity.kt (1,360 lines) is split into MainActivity, LibraryComponents, SettingsScreen, NowPlayingScreen, Splash and Theme. Behaviour is unchanged.
+- Tests: the lyrics parser, info edits, playlist and play-count storage and the sleep timer are now covered by unit tests.
+
 ## 1.3.13 - Queue, reorder and speed
 - New Queue screen (button on Now Playing): see what plays next, tap a song to jump to it, remove songs, drag the handle to reorder, and Clear upcoming.
 - Playlists: drag the handle on a song to change its position. Handles show when the sort is Custom order and there is no search.

@@ -12,7 +12,7 @@ android {
         applicationId = "dev.novyra.music"
         resValue("string", "app_package", "dev.novyra.music") // used by launcher shortcuts
         minSdk = 26; targetSdk = 35
-        versionCode = 17; versionName = "1.3.13"
+        versionCode = 24; versionName = "1.9.0"
         // Phones are ARM. Dropping x86 (emulator-only) native libraries makes the APK smaller.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -42,7 +42,7 @@ android {
     lint { checkReleaseBuilds = false; abortOnError = false }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true; resValues = true }
+    buildFeatures { compose = true; resValues = true; buildConfig = true }
     dependenciesInfo { includeInApk = false; includeInBundle = false } // F-Droid friendly
 }
 android.sourceSets.getByName("androidTest").assets.srcDirs(files("$projectDir/schemas"))
@@ -65,6 +65,8 @@ dependencies {
     implementation("androidx.media3:media3-session:1.4.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     testImplementation("junit:junit:4.13.2")
+    // Real org.json for the unit tests; the Android stub jar only has empty methods.
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.room:room-testing:$room")
 }
