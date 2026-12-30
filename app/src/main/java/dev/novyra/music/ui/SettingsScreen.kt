@@ -1,5 +1,6 @@
 package dev.novyra.music.ui
 
+import androidx.compose.material.icons.filled.WaterDrop
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
@@ -114,6 +115,7 @@ import kotlinx.coroutines.sync.withLock
 @Composable
 internal fun SettingsScreen(
     dark: Boolean, onDark: (Boolean) -> Unit,
+    glassTheme: Boolean, onGlassTheme: (Boolean) -> Unit,
     animations: Boolean, onAnimations: (Boolean) -> Unit,
     showComposer: Boolean, onShowComposer: (Boolean) -> Unit,
     sortBy: String, onSort: (String) -> Unit,
@@ -133,6 +135,8 @@ internal fun SettingsScreen(
             item {
                 SettingsGroup("LOOK & FEEL") {
                     SettingSwitch("Dark appearance", "A deep violet listening theme", dark, onDark, if (dark) Icons.Default.DarkMode else Icons.Default.LightMode)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
+                    SettingSwitch("Glass theme", "Clear blue glass, replaces dark or light", glassTheme, onGlassTheme, Icons.Default.WaterDrop)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
                     SettingSwitch("Motion effects", "Opening and screen transitions", animations, onAnimations, Icons.Default.GraphicEq)
                 }
@@ -198,7 +202,7 @@ internal fun SettingsScreen(
 @Composable
 internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(glass()).padding(18.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(glass()).glassEdge(RoundedCornerShape(26.dp)).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)

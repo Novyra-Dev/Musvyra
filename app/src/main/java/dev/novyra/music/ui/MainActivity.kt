@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs = remember { getSharedPreferences("musvyra_settings", MODE_PRIVATE) }
             var dark by remember { mutableStateOf(prefs.getBoolean("dark", true)) }
+            var glassTheme by remember { mutableStateOf(prefs.getBoolean("glass", false)) }
             var animations by remember { mutableStateOf(prefs.getBoolean("animations", true)) }
             var showComposer by remember { mutableStateOf(prefs.getBoolean("composer", true)) }
             var sortBy by remember { mutableStateOf(prefs.getString("sort", "Title") ?: "Title") }
@@ -312,7 +313,14 @@ class MainActivity : ComponentActivity() {
                     val updatedFolders = (selectedFolders + uri.toString()).distinct()
                     selectedFolders = updatedFolders
                     prefs.edit().putStringSet("music_folders", updatedFolders.toSet()).apply()
-                    lifecycleScope.launch { scanning = true; refresh(updatedFolders) { tracks = applyOverrides(it); ready = true }; scanning = false }
+                    lifecycleScope.launch {
+                        scanning = true
+                        refresh(updatedFolders) {
+                            tracks = applyOverrides(it); ready = true
+                            Toast.makeText(this@MainActivity, "Library updated: ${it.size} songs", Toast.LENGTH_SHORT).show()
+                        }
+                        scanning = false
+                    }
                 }
             }
 
@@ -414,8 +422,8 @@ class MainActivity : ComponentActivity() {
                 var disposed = false
                 val playerListener = object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-                    override fun onRepeatModeChanged(mode: Int) { repeatMode = mode }
-                    override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffleOn = enabled }
+                    override fun onRepeatModeChanged(mode: Int) { repeatMode = mode; prefs.edit().putInt("repeat", mode).apply() }
+                    override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffleOn = enabled; prefs.edit().putBoolean("shuffle", enabled).apply() }
                     override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { syncQueue() }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         syncQueue()
@@ -428,6 +436,11 @@ class MainActivity : ComponentActivity() {
                     if (!disposed) runCatching {
                         future.get().also { controller ->
                             connectedController = controller
+                            // A fresh player starts with the defaults, so restore the saved choices.
+                            if (controller.mediaItemCount == 0) {
+                                controller.repeatMode = prefs.getInt("repeat", Player.REPEAT_MODE_OFF)
+                                controller.shuffleModeEnabled = prefs.getBoolean("shuffle", false)
+                            }
                             controller.addListener(playerListener)
                             playing = controller.isPlaying
                             repeatMode = controller.repeatMode
@@ -479,7 +492,14 @@ class MainActivity : ComponentActivity() {
             val homeFavorites = remember(tracks, favorites, recents, playCounts, playlists, byId) { collectionTracks("Favorites") }
             val homeMost = remember(tracks, favorites, recents, playCounts, playlists, byId) { collectionTracks("Most") }
 
-            val scheme = if (dark) darkColorScheme(
+            val newestSongs = remember(tracks) { tracks.sortedByDescending { it.dateAddedSeconds }.take(3) }
+
+            val scheme = if (glassTheme) darkColorScheme(
+                primary = GlassBlue, onPrimary = OnGlassBlue, background = GlassInk,
+                surface = GlassSurface, surfaceVariant = GlassSurfaceVariant, onBackground = GlassText,
+                onSurface = GlassText, onSurfaceVariant = GlassTextSecondary,
+                outlineVariant = GlassOutline
+            ) else if (dark) darkColorScheme(
                 primary = Violet, onPrimary = OnViolet, background = Ink,
                 surface = Panel, surfaceVariant = PanelVariantDark, onBackground = TextPrimaryDark,
                 onSurface = TextPrimaryDark, onSurfaceVariant = TextSecondaryDark,
@@ -493,9 +513,9 @@ class MainActivity : ComponentActivity() {
             )
 
             MaterialTheme(colorScheme = scheme) {
-                CompositionLocalProvider(LocalMotion provides animations, LocalNowPlaying provides (current?.mediaId to playing)) {
+                CompositionLocalProvider(LocalGlass provides glassTheme, LocalMotion provides animations, LocalNowPlaying provides (current?.mediaId to playing)) {
                 val tint = rememberArtworkTint(current?.let { albumArtworkUri(it.albumId) })
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).background(tintBrush(tint, dark))) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).background(if (glassTheme) GlassBackground else tintBrush(tint, dark))) {
                     Scaffold(
                         containerColor = Color.Transparent,
                         // Transparent Scaffold surfaces otherwise inherit Compose's default
@@ -519,10 +539,11 @@ class MainActivity : ComponentActivity() {
                             ) }
                         }
                     ) { padding ->
-                        Column(Modifier.fillMaxSize().padding(padding).appear(tab to settingsPage)) {
+                        Column(Modifier.fillMaxSize().padding(padding).appear(tab to settingsPage).softEdges()) {
                             when {
                                 settingsPage || tab == "Settings" -> SettingsScreen(
                                     dark = dark, onDark = { dark = it; prefs.edit().putBoolean("dark", it).apply() },
+                                    glassTheme = glassTheme, onGlassTheme = { glassTheme = it; prefs.edit().putBoolean("glass", it).apply() },
                                     animations = animations, onAnimations = { animations = it; prefs.edit().putBoolean("animations", it).apply() },
                                     showComposer = showComposer, onShowComposer = { showComposer = it; prefs.edit().putBoolean("composer", it).apply() },
                                     sortBy = sortBy, onSort = { sortBy = it; prefs.edit().putString("sort", it).apply() },
@@ -567,7 +588,11 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onSleep = { sleepDialog = true },
                                     onPrevious = { controller()?.seekToPreviousMediaItem() },
-                                    onToggle = { controller()?.let { c -> if (c.isPlaying) c.pause() else c.play() } },
+                                    onToggle = {
+                                        val c = controller()
+                                        if (c != null && c.mediaItemCount > 0) { if (c.isPlaying) c.pause() else c.play() }
+                                        else current?.let { play(latestTracks, it) }
+                                    },
                                     onNext = { controller()?.seekToNextMediaItem() }
                                 )
                                 tab == "Lyrics" -> LyricsScreen(
@@ -597,7 +622,17 @@ class MainActivity : ComponentActivity() {
                                     Box(Modifier.padding(horizontal = 6.dp)) {
                                         Header(onSettings = { navigate(tab, newSettings = true) }, onRefresh = {
                                             if (!permissionGranted) request.launch(permission)
-                                            else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = applyOverrides(it); ready = true }; scanning = false }
+                                            else lifecycleScope.launch {
+                                                scanning = true
+                                                val before = tracks.mapTo(HashSet()) { it.mediaId }
+                                                refresh(selectedFolders) { found ->
+                                                    tracks = applyOverrides(found); ready = true
+                                                    val added = found.count { it.mediaId !in before }
+                                                    val message = if (added > 0) "New songs: $added" else "Library is up to date: ${found.size} songs"
+                                                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                                                }
+                                                scanning = false
+                                            }
                                         })
                                     }
                                     HomeScreen(
@@ -623,6 +658,8 @@ class MainActivity : ComponentActivity() {
                                         recentCount = homeRecent.size,
                                         mostCount = homeMost.size,
                                         playlists = playlists,
+                                        newest = newestSongs,
+                                        mostPlayed = homeMost.filter { it !in newestSongs }.take(3),
                                         onLibrary = { navigate("Songs", "") },
                                         onFolders = { navigate("Folders", "") },
                                         onFavorites = { navigate("Favorites", "") },
@@ -646,6 +683,12 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onBack = { goBack() },
                                         onPlay = { track, shown -> askNotifications(); play(shown, track); current = track; playing = true },
+                                        onPlayInOrder = { shown ->
+                                            shown.firstOrNull()?.let { first ->
+                                                askNotifications(); controller()?.shuffleModeEnabled = false
+                                                play(shown, first); current = first; playing = true
+                                            }
+                                        },
                                         onMore = { optionsFor = it },
                                         menu = playlistName?.let { name ->
                                             PlaylistMenuActions(
@@ -673,7 +716,17 @@ class MainActivity : ComponentActivity() {
                                     Column(Modifier.fillMaxSize().padding(horizontal = ScreenPadding)) {
                                         Header(onSettings = { navigate(tab, newSettings = true) }, onRefresh = {
                                             if (!permissionGranted) request.launch(permission)
-                                            else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = applyOverrides(it); ready = true }; scanning = false }
+                                            else lifecycleScope.launch {
+                                                scanning = true
+                                                val before = tracks.mapTo(HashSet()) { it.mediaId }
+                                                refresh(selectedFolders) { found ->
+                                                    tracks = applyOverrides(found); ready = true
+                                                    val added = found.count { it.mediaId !in before }
+                                                    val message = if (added > 0) "New songs: $added" else "Library is up to date: ${found.size} songs"
+                                                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                                                }
+                                                scanning = false
+                                            }
                                         })
                                         LibraryDashboard(
                                             tracks = tracks,
@@ -850,7 +903,7 @@ class MainActivity : ComponentActivity() {
                             onDismissRequest = { deleteTarget = null },
                             title = { Text("Delete playlist?") },
                             text = { Text("\"$name\" will be deleted. Your songs are not touched.") },
-                            confirmButton = { TextButton(onClick = { deletePlaylist(name); deleteTarget = null; goBack() }) { Text("Delete") } },
+                            confirmButton = { TextButton(onClick = { deletePlaylist(name); backStack.removeAll { it.first == "PL:$name" }; deleteTarget = null; goBack() }) { Text("Delete") } },
                             dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } }
                         )
                     }

@@ -1,5 +1,8 @@
 package dev.novyra.music.ui
 
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.composed
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -70,7 +73,13 @@ internal fun tintBrush(tint: Color, dark: Boolean): Brush {
 }
 
 @Composable
-internal fun glass(): Color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.09f)
+internal fun glass(): Color =
+    if (LocalGlass.current) GlassBlue.copy(alpha = 0.13f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.09f)
+
+/** Thin light rim that makes panels read as glass. Does nothing in the other themes. */
+internal fun Modifier.glassEdge(shape: Shape): Modifier = composed {
+    if (LocalGlass.current) border(1.dp, GlassRim, shape) else this
+}
 
 @Composable
 internal fun Cover(uri: Uri?, modifier: Modifier) {
@@ -83,7 +92,7 @@ internal fun Cover(uri: Uri?, modifier: Modifier) {
 @Composable
 private fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Surface(onClick = onClick, interactionSource = source, shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = .94f), modifier = Modifier.size(58.dp).bounce(source)) {
+    Surface(onClick = onClick, interactionSource = source, shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = if (LocalGlass.current) .55f else .94f), modifier = Modifier.size(58.dp).bounce(source).glassEdge(CircleShape)) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, label) }
     }
 }
@@ -100,7 +109,7 @@ internal fun FloatingBar(
     ) {
         RoundButton(Icons.Default.Home, "Home", onHome)
         if (track == null) Spacer(Modifier.weight(1f))
-        else Surface(onClick = onOpen, shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = .94f), modifier = Modifier.weight(1f).height(58.dp)) {
+        else Surface(onClick = onOpen, shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = if (LocalGlass.current) .55f else .94f), modifier = Modifier.weight(1f).height(58.dp).glassEdge(CircleShape)) {
             Row(Modifier.padding(horizontal = 7.dp).appear(track.mediaId), verticalAlignment = Alignment.CenterVertically) {
                 val angle = remember { Animatable(0f) }
                 val motion = LocalMotion.current
@@ -130,8 +139,8 @@ private fun SectionTitle(text: String) =
 @Composable
 private fun BigCard(title: String, subtitle: String, uri: Uri?, icon: ImageVector, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Column(Modifier.width(150.dp).bounce(source).clickable(source, indication = null, onClick = onClick)) {
-        Box(Modifier.size(150.dp).clip(RoundedCornerShape(22.dp)).background(glass()), contentAlignment = Alignment.Center) {
+    Column(Modifier.width(150.dp).appear(title).bounce(source).clickable(source, indication = null, onClick = onClick)) {
+        Box(Modifier.size(150.dp).clip(RoundedCornerShape(22.dp)).background(glass()).glassEdge(RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(52.dp))
             if (uri != null) AsyncImage(uri, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
@@ -145,6 +154,7 @@ internal fun HomeScreen(
     songs: List<TrackEntity>, byId: Map<Long, TrackEntity>,
     libraryCount: Int, folderCount: Int, favoriteCount: Int, recentCount: Int, mostCount: Int,
     playlists: List<Playlist>,
+    newest: List<TrackEntity>, mostPlayed: List<TrackEntity>,
     onPlay: (TrackEntity) -> Unit, onMore: (TrackEntity) -> Unit,
     onPlayAll: () -> Unit, onShuffleAll: () -> Unit,
     onLibrary: () -> Unit, onFolders: () -> Unit, onFavorites: () -> Unit, onRecent: () -> Unit, onMost: () -> Unit,
@@ -159,18 +169,20 @@ internal fun HomeScreen(
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         if (songs.isNotEmpty()) {
+            val playSource = remember { MutableInteractionSource() }
+            val shuffleSource = remember { MutableInteractionSource() }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp).appear(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onPlayAll, modifier = Modifier.weight(1f).height(52.dp)) {
+                Button(onClick = onPlayAll, modifier = Modifier.weight(1f).height(52.dp).bounce(playSource), interactionSource = playSource) {
                     Icon(Icons.Default.PlayArrow, null)
                     Text("Play all", Modifier.padding(start = 6.dp))
                 }
-                FilledTonalButton(onClick = onShuffleAll, modifier = Modifier.weight(1f).height(52.dp)) {
+                FilledTonalButton(onClick = onShuffleAll, modifier = Modifier.weight(1f).height(52.dp).bounce(shuffleSource), interactionSource = shuffleSource) {
                     Icon(Icons.Default.Shuffle, null)
                     Text("Shuffle", Modifier.padding(start = 6.dp))
                 }
             }
             SectionTitle("Songs")
-            Column(Modifier.appear(delayMs = 60).clip(RoundedCornerShape(24.dp)).background(glass()).padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Column(Modifier.appear(delayMs = 60).clip(RoundedCornerShape(24.dp)).background(glass()).glassEdge(RoundedCornerShape(24.dp)).padding(horizontal = 12.dp, vertical = 4.dp)) {
                 songs.forEach { t ->
                     TrackCard(t.title, "${t.artist} • ${t.album}", null, "", t.mediaId, albumArtworkUri(t.albumId), { onPlay(t) }, { onMore(t) })
                 }
@@ -190,6 +202,18 @@ internal fun HomeScreen(
         SectionTitle("Browse")
         LazyRow(Modifier.appear(delayMs = 140), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             items(shortcuts, key = { it.label }) { s -> BigCard(s.label, "${s.count}", null, s.icon, s.onClick) }
+        }
+        // Newest songs, then most played, without headings.
+        val resize = if (LocalMotion.current) Modifier.animateContentSize() else Modifier
+        listOf(newest, mostPlayed).forEachIndexed { index, group ->
+            if (group.isNotEmpty()) {
+                Spacer(Modifier.height(Space.lg))
+                Column(Modifier.fillMaxWidth().appear(delayMs = 200 + index * 80).then(resize).clip(RoundedCornerShape(24.dp)).background(glass()).glassEdge(RoundedCornerShape(24.dp)).padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    group.forEach { t ->
+                        TrackCard(t.title, "${t.artist} • ${t.album}", null, "", t.mediaId, albumArtworkUri(t.albumId), { onPlay(t) }, { onMore(t) })
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(24.dp))
     }

@@ -1,5 +1,10 @@
 package dev.novyra.music.ui
 
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import dev.novyra.music.data.TrackSearchIndex
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
@@ -140,7 +146,8 @@ internal fun CollectionScreen(
     onBack: () -> Unit,
     onPlay: (TrackEntity, List<TrackEntity>) -> Unit,
     onMore: (TrackEntity) -> Unit,
-    menu: PlaylistMenuActions? = null
+    menu: PlaylistMenuActions? = null,
+    onPlayInOrder: (List<TrackEntity>) -> Unit = {}
 ) {
     var sortOption by rememberSaveable(title) { mutableStateOf("Custom order") }
     var searching by remember(title) { mutableStateOf(false) }
@@ -150,11 +157,11 @@ internal fun CollectionScreen(
     val selected = remember(title) { mutableStateListOf<Long>() }
     val selecting = selected.isNotEmpty()
 
+    val searchIndex = remember(tracks) { TrackSearchIndex(tracks) }
+    val totalMs = remember(tracks) { tracks.sumOf { it.durationMs } }
     val shown = remember(tracks, sortOption, searchText) {
         val q = searchText.trim()
-        val filtered = if (q.isEmpty()) tracks else tracks.filter {
-            it.title.contains(q, true) || it.artist.contains(q, true) || it.album.contains(q, true)
-        }
+        val filtered = if (q.isEmpty()) tracks else searchIndex.filterInOrder(q)
         sortTracks(filtered, sortOption)
     }
     val picked = remember(shown, selected.size) { shown.filter { it.mediaId in selected } }
@@ -162,6 +169,10 @@ internal fun CollectionScreen(
     val canReorder = menu != null && !selecting && sortOption == "Custom order" && searchText.isBlank()
     val listState = rememberLazyListState()
     val reorder = rememberReorder(shown, { it.mediaId }, listState) { from, to -> menu?.onMove?.invoke(from, to) }
+
+    BackHandler(enabled = selecting || searching) {
+        if (selecting) selected.clear() else { searching = false; searchText = "" }
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = ScreenPadding)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -179,7 +190,7 @@ internal fun CollectionScreen(
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${tracks.size} tracks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${tracks.size} tracks  \u00b7  ${formatDuration(totalMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (menu != null) IconButton(onClick = menu.onAddSongs) { Icon(Icons.Default.Add, "Add songs") }
                 if (menu != null) IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, "Search") }
@@ -217,13 +228,26 @@ internal fun CollectionScreen(
                 }
             }
         }
+        if (!selecting && !searching && shown.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(vertical = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                Button(onClick = { onPlayInOrder(shown) }, modifier = Modifier.weight(1f).height(48.dp)) {
+                    Icon(Icons.Default.PlayArrow, null)
+                    Text("Play", Modifier.padding(start = 6.dp))
+                }
+                if (menu != null) FilledTonalButton(onClick = { menu.onShuffleAll(shown) }, modifier = Modifier.weight(1f).height(48.dp)) {
+                    Icon(Icons.Default.Shuffle, null)
+                    Text("Shuffle", Modifier.padding(start = 6.dp))
+                }
+            }
+        }
         if (shown.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     if (tracks.isEmpty()) emptyText else "No matching songs.", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(32.dp)
                 )
+                if (menu != null && tracks.isEmpty()) Button(onClick = menu.onAddSongs) { Text("Add songs") }
             }
         } else {
             LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -369,9 +393,10 @@ internal fun RenamePlaylistDialog(current: String, onRename: (String) -> Unit, o
 internal fun AddSongsDialog(candidates: List<TrackEntity>, onAdd: (List<Long>) -> Unit, onDismiss: () -> Unit) {
     var filter by remember { mutableStateOf("") }
     val chosen = remember { mutableStateListOf<Long>() }
+    val candidateIndex = remember(candidates) { TrackSearchIndex(candidates) }
     val visible = remember(candidates, filter) {
         val q = filter.trim()
-        if (q.isEmpty()) candidates else candidates.filter { it.title.contains(q, true) || it.artist.contains(q, true) }
+        if (q.isEmpty()) candidates else candidateIndex.filterInOrder(q)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -382,6 +407,10 @@ internal fun AddSongsDialog(candidates: List<TrackEntity>, onAdd: (List<Long>) -
                     value = filter, onValueChange = { filter = it }, singleLine = true,
                     placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth()
                 )
+                TextButton(
+                    onClick = { visible.forEach { if (it.mediaId !in chosen) chosen.add(it.mediaId) } },
+                    enabled = visible.isNotEmpty()
+                ) { Text("Select all (${visible.size})") }
                 LazyColumn(Modifier.fillMaxWidth().height(320.dp)) {
                     items(visible, key = { it.mediaId }) { track ->
                         val on = track.mediaId in chosen

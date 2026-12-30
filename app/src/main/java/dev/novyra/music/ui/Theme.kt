@@ -1,5 +1,7 @@
 package dev.novyra.music.ui
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -30,3 +32,16 @@ internal object Space {
     val lg = 16.dp
 }
 internal val ScreenPadding = 18.dp
+
+// Optional "Glass" theme: clear blue, translucent panels with a light rim.
+internal val LocalGlass = staticCompositionLocalOf { false }
+internal val GlassBlue = Color(0xFF8FD0FF)
+internal val OnGlassBlue = Color(0xFF062541)
+internal val GlassInk = Color(0xFF06182E)
+internal val GlassSurface = Color(0xFF10294A)
+internal val GlassSurfaceVariant = Color(0xFF17375F)
+internal val GlassText = Color(0xFFF2F9FF)
+internal val GlassTextSecondary = Color(0xFFB9D6F2)
+internal val GlassOutline = Color(0xFF4C79A8)
+internal val GlassBackground = Brush.verticalGradient(listOf(Color(0xFF1668B8), Color(0xFF0B3564), GlassInk))
+internal val GlassRim = Brush.linearGradient(listOf(Color(0x80FFFFFF), Color(0x14FFFFFF), Color(0x4D8FD0FF)))

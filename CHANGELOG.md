@@ -1,10 +1,22 @@
 # Changelog
 
-## 1.9.1 - Performance
+## 1.9.1 - Performance and polish
 - Smoother scrolling: library counts, the Home song lists and the selected-songs list are no longer recalculated on every redraw.
 - Shortcut cards on Home have stable keys, so they update without rebuilding.
 - Softer motion: press feedback, icon swaps and the Now Playing cover settle without bouncing as much.
 - Consistent colors and spacing across screens, from one set of shared design values.
+- Home shows the 3 newest and 3 most played songs below Browse.
+- Repeat and shuffle are remembered.
+- More motion: Play all, Shuffle, Home cards and song groups animate.
+- Soft fade at the top and bottom edges of every screen.
+- New optional Glass theme in Settings: clear blue, translucent panels.
+- Gentler entrance motion.
+- Better search in playlists, favorites and Add songs: several words, accents and Arabic spelling variants now match.
+- Refresh and Add folder now say how many songs were found.
+- Playlists: Play and Shuffle buttons, total length, Back closes search or selection first, Select all in Add songs.
+- Fixed: the playlist Play button now plays in order even if shuffle was left on.
+- Fixed: going back after deleting a playlist no longer opens the deleted list.
+- Fixed: the play button on Now Playing did nothing for the last song after reopening the app.
 
 ## 1.9.0 - Home actions
 - Play all and Shuffle buttons on Home; matching style for Settings cards and Queue rows.

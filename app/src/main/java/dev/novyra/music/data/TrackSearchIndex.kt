@@ -29,10 +29,10 @@ class TrackSearchIndex(tracks: List<TrackEntity>) {
         val tokens = normalize(query).split(' ').filter(String::isNotBlank)
         val matches = entries.asSequence()
             .filter { entry -> tokens.all { it in entry.all } }
-            .map { entry -> entry.track to score(entry, tokens) }
-            .sortedWith(compareByDescending<Pair<TrackEntity, Int>> { it.second }
-                .thenBy { normalize(it.first.title) })
-            .map { it.first }
+            .map { entry -> entry to score(entry, tokens) }
+            .sortedWith(compareByDescending<Pair<Entry, Int>> { it.second }
+                .thenBy { it.first.title })
+            .map { it.first.track }
             .toList()
 
         val grouped = when (tab) {
@@ -47,6 +47,12 @@ class TrackSearchIndex(tracks: List<TrackEntity>) {
             "Recently added" -> grouped.sortedByDescending { it.dateAddedSeconds }
             else -> if (tokens.isEmpty()) grouped.sortedBy { normalize(it.title) } else grouped
         }
+    }
+
+    /** Same matching as [search], but keeps the order of the original list (playlists, favorites). */
+    fun filterInOrder(query: String): List<TrackEntity> {
+        val tokens = normalize(query).split(' ').filter(String::isNotBlank)
+        return entries.filter { entry -> tokens.all { it in entry.all } }.map { it.track }
     }
 
     private fun score(entry: Entry, tokens: List<String>): Int = tokens.fold(0) { total, token ->
@@ -69,6 +75,10 @@ class TrackSearchIndex(tracks: List<TrackEntity>) {
         fun normalize(value: String): String = Normalizer.normalize(
             value.lowercase(Locale.ROOT), Normalizer.Form.NFD
         ).replace(Regex("\\p{Mn}+"), "")
+            // Arabic spelling variants: tatweel, alef maqsura / ya, ta marbuta / ha.
+            .replace("\u0640", "")
+            .replace('\u0649', '\u064A')
+            .replace('\u0629', '\u0647')
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
             .trim().replace(Regex("\\s+"), " ")
     }

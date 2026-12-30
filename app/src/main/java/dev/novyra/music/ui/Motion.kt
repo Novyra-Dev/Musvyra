@@ -14,6 +14,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,10 +50,10 @@ internal fun Modifier.appear(key: Any? = Unit, delayMs: Int = 0): Modifier = com
     var shown by rememberSaveable(key?.toString()) { mutableStateOf(false) }
     val progress = remember(key) { Animatable(if (motion && !shown) 0f else 1f) }
     LaunchedEffect(key, motion) {
-        if (motion) progress.animateTo(1f, tween(320, delayMs, FastOutSlowInEasing)) else progress.snapTo(1f)
+        if (motion) progress.animateTo(1f, tween(380, delayMs, FastOutSlowInEasing)) else progress.snapTo(1f)
         shown = true
     }
-    graphicsLayer { alpha = progress.value; translationY = (1f - progress.value) * 24.dpPx(density) }
+    graphicsLayer { alpha = progress.value; translationY = (1f - progress.value) * 16.dpPx(density) }
 }
 
 private fun Int.dpPx(density: Float) = this * density
@@ -77,3 +82,17 @@ internal fun PopIcon(icon: ImageVector, label: String, modifier: Modifier = Modi
         if (tint == null) Icon(it, label, modifier) else Icon(it, label, modifier, tint)
     }
 }
+
+/** Short fade at the top and bottom, so scrolling content does not end in a hard line. */
+internal fun Modifier.softEdges(fade: Dp = 14.dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val edge = (fade.toPx() / size.height).coerceIn(0f, 0.5f)
+        drawRect(
+            Brush.verticalGradient(
+                0f to Color.Transparent, edge to Color.Black,
+                1f - edge to Color.Black, 1f to Color.Transparent
+            ),
+            blendMode = BlendMode.DstIn
+        )
+    }
