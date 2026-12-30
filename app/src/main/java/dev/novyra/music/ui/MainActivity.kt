@@ -475,17 +475,21 @@ class MainActivity : ComponentActivity() {
                 else -> emptyList()
             }
 
+            val homeRecent = remember(tracks, favorites, recents, playCounts, playlists, byId) { collectionTracks("Recent") }
+            val homeFavorites = remember(tracks, favorites, recents, playCounts, playlists, byId) { collectionTracks("Favorites") }
+            val homeMost = remember(tracks, favorites, recents, playCounts, playlists, byId) { collectionTracks("Most") }
+
             val scheme = if (dark) darkColorScheme(
-                primary = Violet, onPrimary = Color(0xFF21163D), background = Ink,
-                surface = Panel, surfaceVariant = Color(0xFF24212F), onBackground = Color(0xFFF4F0FF),
-                onSurface = Color(0xFFF4F0FF), onSurfaceVariant = Color(0xFFB7B0C7),
-                outlineVariant = Color(0xFF393447)
+                primary = Violet, onPrimary = OnViolet, background = Ink,
+                surface = Panel, surfaceVariant = PanelVariantDark, onBackground = TextPrimaryDark,
+                onSurface = TextPrimaryDark, onSurfaceVariant = TextSecondaryDark,
+                outlineVariant = OutlineDark
             ) else lightColorScheme(
-                primary = Color(0xFF6042A8), onPrimary = Color.White,
-                background = Color(0xFFF7F4FC), onBackground = Color(0xFF17131F),
-                surface = Color.White, onSurface = Color(0xFF17131F),
-                surfaceVariant = Color(0xFFEDE7F7), onSurfaceVariant = Color(0xFF625B70),
-                outlineVariant = Color(0xFFD8D0E4)
+                primary = VioletLight, onPrimary = Color.White,
+                background = BackgroundLight, onBackground = TextPrimaryLight,
+                surface = Color.White, onSurface = TextPrimaryLight,
+                surfaceVariant = PanelVariantLight, onSurfaceVariant = TextSecondaryLight,
+                outlineVariant = OutlineLight
             )
 
             MaterialTheme(colorScheme = scheme) {
@@ -597,7 +601,7 @@ class MainActivity : ComponentActivity() {
                                         })
                                     }
                                     HomeScreen(
-                                        songs = (collectionTracks("Recent") + tracks).distinctBy { it.mediaId }.take(4),
+                                        songs = (homeRecent + tracks).distinctBy { it.mediaId }.take(4),
                                         byId = byId,
                                         onPlay = { t -> askNotifications(); play(tracks, t); current = t; playing = true },
                                         onMore = { optionsFor = it },
@@ -615,9 +619,9 @@ class MainActivity : ComponentActivity() {
                                         },
                                         libraryCount = tracks.size,
                                         folderCount = tracks.map { it.folderPath }.distinct().size,
-                                        favoriteCount = collectionTracks("Favorites").size,
-                                        recentCount = collectionTracks("Recent").size,
-                                        mostCount = collectionTracks("Most").size,
+                                        favoriteCount = homeFavorites.size,
+                                        recentCount = homeRecent.size,
+                                        mostCount = homeMost.size,
                                         playlists = playlists,
                                         onLibrary = { navigate("Songs", "") },
                                         onFolders = { navigate("Folders", "") },
@@ -666,7 +670,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                                 else -> {
-                                    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+                                    Column(Modifier.fillMaxSize().padding(horizontal = ScreenPadding)) {
                                         Header(onSettings = { navigate(tab, newSettings = true) }, onRefresh = {
                                             if (!permissionGranted) request.launch(permission)
                                             else lifecycleScope.launch { scanning = true; refresh(selectedFolders) { tracks = applyOverrides(it); ready = true }; scanning = false }

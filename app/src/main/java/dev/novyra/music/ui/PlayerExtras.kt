@@ -161,7 +161,7 @@ internal fun QueueScreen(
     val surface = MaterialTheme.colorScheme.background
     val highlight = MaterialTheme.colorScheme.primary.copy(alpha = .14f)
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = ScreenPadding)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {

@@ -96,7 +96,7 @@ internal fun FloatingBar(
 ) {
     Row(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically
     ) {
         RoundButton(Icons.Default.Home, "Home", onHome)
         if (track == null) Spacer(Modifier.weight(1f))
@@ -181,15 +181,15 @@ internal fun HomeScreen(
             IconButton(onClick = onNewPlaylist) { Icon(Icons.Default.Add, "New playlist") }
         }
         if (playlists.isEmpty()) Text("No playlists yet. Tap + to create one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        LazyRow(Modifier.appear(delayMs = 140), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(Modifier.appear(delayMs = 140), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             items(playlists, key = { it.name }) { p ->
                 val uri = p.ids.firstNotNullOfOrNull { byId[it] }?.let { albumArtworkUri(it.albumId) }
                 BigCard(p.name, "${p.ids.size} songs", uri, Icons.Default.QueueMusic) { onPlaylist(p) }
             }
         }
         SectionTitle("Browse")
-        LazyRow(Modifier.appear(delayMs = 140), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(shortcuts) { s -> BigCard(s.label, "${s.count}", null, s.icon, s.onClick) }
+        LazyRow(Modifier.appear(delayMs = 140), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            items(shortcuts, key = { it.label }) { s -> BigCard(s.label, "${s.count}", null, s.icon, s.onClick) }
         }
         Spacer(Modifier.height(24.dp))
     }

@@ -130,7 +130,7 @@ internal fun LyricsScreen(
     LaunchedEffect(active) {
         if (active >= 0) listState.animateScrollToItem(active, scrollOffset = -160)
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = ScreenPadding)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
@@ -183,7 +183,7 @@ internal fun MetadataEditDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit info") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true)
                 OutlinedTextField(value = artist, onValueChange = { artist = it }, label = { Text("Artist") }, singleLine = true)
                 OutlinedTextField(value = album, onValueChange = { album = it }, label = { Text("Album") }, singleLine = true)

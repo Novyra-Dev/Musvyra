@@ -156,7 +156,7 @@ internal fun NowPlayingScreen(
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
             val motion = LocalMotion.current
-            val scale by animateFloatAsState(if (playing || !motion) 1f else 0.86f, spring(dampingRatio = 0.5f, stiffness = 200f), label = "cover")
+            val scale by animateFloatAsState(if (playing || !motion) 1f else 0.86f, spring(dampingRatio = 0.7f, stiffness = 200f), label = "cover")
             val side = minOf(maxWidth, maxHeight)
             Crossfade(artworkUri, animationSpec = tween(if (motion) 500 else 0), label = "art") { uri ->
                 Cover(uri, Modifier.size(side).graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(24.dp)))
@@ -168,7 +168,7 @@ internal fun NowPlayingScreen(
                 PopIcon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (favorite) active else idle)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             listOf(track?.artist to onArtist, track?.album to onAlbum).forEach { (label, open) ->
                 if (!label.isNullOrBlank()) Text(
                     "$label  \u203a", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium,

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1 - Performance
+- Smoother scrolling: library counts, the Home song lists and the selected-songs list are no longer recalculated on every redraw.
+- Shortcut cards on Home have stable keys, so they update without rebuilding.
+- Softer motion: press feedback, icon swaps and the Now Playing cover settle without bouncing as much.
+- Consistent colors and spacing across screens, from one set of shared design values.
+
 ## 1.9.0 - Home actions
 - Play all and Shuffle buttons on Home; matching style for Settings cards and Queue rows.
 

@@ -120,7 +120,7 @@ internal fun SettingsScreen(
     trackCount: Int, selectedFolders: List<String>, onAddFolder: () -> Unit,
     onRemoveFolder: (String) -> Unit, versionName: String, onBack: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 12.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = ScreenPadding).padding(top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
             Column {

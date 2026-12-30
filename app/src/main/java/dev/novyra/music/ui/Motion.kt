@@ -58,7 +58,7 @@ internal fun Modifier.bounce(source: MutableInteractionSource): Modifier = compo
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
         if (pressed && LocalMotion.current) 0.9f else 1f,
-        spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium), label = "bounce"
+        spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow), label = "bounce"
     )
     graphicsLayer { scaleX = scale; scaleY = scale }
 }
@@ -70,7 +70,7 @@ internal fun PopIcon(icon: ImageVector, label: String, modifier: Modifier = Modi
     AnimatedContent(
         icon,
         transitionSpec = {
-            if (motion) (scaleIn(spring(0.4f), initialScale = 0.3f) + fadeIn()) togetherWith (scaleOut() + fadeOut())
+            if (motion) (scaleIn(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium), initialScale = 0.6f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.6f) + fadeOut())
             else EnterTransition.None togetherWith ExitTransition.None
         }, label = "icon"
     ) {

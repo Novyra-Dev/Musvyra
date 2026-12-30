@@ -157,13 +157,13 @@ internal fun CollectionScreen(
         }
         sortTracks(filtered, sortOption)
     }
-    val picked = shown.filter { it.mediaId in selected }
+    val picked = remember(shown, selected.size) { shown.filter { it.mediaId in selected } }
     // Dragging only makes sense for the playlist's own order, with nothing filtered out.
     val canReorder = menu != null && !selecting && sortOption == "Custom order" && searchText.isBlank()
     val listState = rememberLazyListState()
     val reorder = rememberReorder(shown, { it.mediaId }, listState) { from, to -> menu?.onMove?.invoke(from, to) }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = ScreenPadding)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (selecting) {
                 IconButton(onClick = { selected.clear() }) { Icon(Icons.Default.Close, "Cancel selection") }

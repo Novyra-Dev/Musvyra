@@ -139,8 +139,8 @@ internal fun LibraryDashboard(
     scanning: Boolean,
     onSelect: (String) -> Unit
 ) {
-    val albumCount = tracks.map { it.album.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.size
-    val artistCount = tracks.map { it.artist.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.size
+    val albumCount = remember(tracks) { tracks.map { it.album.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.size }
+    val artistCount = remember(tracks) { tracks.map { it.artist.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.size }
     val tiles = listOf(
         Triple("Songs", tracks.size, Icons.Default.MusicNote),
         Triple("Albums", albumCount, Icons.Default.GraphicEq),
@@ -148,7 +148,7 @@ internal fun LibraryDashboard(
     )
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         tiles.forEach { (name, count, icon) ->
@@ -165,7 +165,7 @@ internal fun LibraryDashboard(
                 Row(
                     Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
                     Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Text(name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -218,7 +218,7 @@ internal fun TrackCard(
     val isCurrent = now.first == mediaId
     val pressSource = remember { MutableInteractionSource() }
     val pressed by pressSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(if (pressed) .97f else 1f, tween(120), label = "card-press")
+    val pressScale by animateFloatAsState(if (pressed) .97f else 1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium), label = "card-press")
     Column(Modifier.fillMaxWidth().appear(mediaId)) {
         Row(
             Modifier.fillMaxWidth().scale(pressScale).clip(RoundedCornerShape(18.dp))
