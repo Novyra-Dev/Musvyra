@@ -1,5 +1,7 @@
 package dev.novyra.music.ui
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent

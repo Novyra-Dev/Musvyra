@@ -12,12 +12,14 @@ An offline music player for Android. It plays the audio files already on your ph
 - Queue screen: jump to a song, remove songs, drag to reorder, clear upcoming songs.
 - Sleep timer (15 to 60 minutes, or end of the current song) with a short fade-out.
 - Title, artist, album and composer shown when the file has those tags.
+- Album art from Android's media library, when available.
+- Synced lyrics: choose a `.lrc` file for a song.
 - Light and dark theme, motion effects switch and default sorting in Settings.
 
 ## Limitations
 - Files inside another app's private storage are not visible to Android's shared media index. Copy them to Music or Download.
 - Playback depends on the codecs of your device and Media3. MIDI and some rare formats may be listed but not play.
-- Not implemented yet: embedded album-art decoding, editable tags, equalizer, lyrics and sleep timer.
+- Not implemented yet: editable tags and equalizer.
 - The app is English only for now.
 
 ## Privacy
